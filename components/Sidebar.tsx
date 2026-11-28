@@ -37,7 +37,15 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
+function NavLink({
+  item,
+  pathname,
+  badge,
+}: {
+  item: NavItem;
+  pathname: string;
+  badge?: number;
+}) {
   const active = isActive(pathname, item.href);
   const Icon = item.icon;
   return (
@@ -59,7 +67,15 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
         ].join(" ")}
         strokeWidth={1.75}
       />
-      {item.label}
+      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      {badge ? (
+        <span
+          className="rounded-full bg-primary px-1.5 py-px text-[0.6875rem] font-medium text-primary-foreground"
+          aria-label={`${badge} pendientes de aprobación`}
+        >
+          {badge}
+        </span>
+      ) : null}
     </Link>
   );
 }
@@ -68,10 +84,12 @@ export function Sidebar({
   agencyName,
   scopesOk,
   logoSrc,
+  pendingCount = 0,
 }: {
   agencyName?: string | null;
   scopesOk?: boolean;
   logoSrc?: string | null;
+  pendingCount?: number;
 }) {
   const pathname = usePathname() || "";
   const readOnly = scopesOk === false;
@@ -89,7 +107,17 @@ export function Sidebar({
         className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:gap-0.5 md:overflow-y-auto md:pb-4"
       >
         {MAIN_NAV.map((item) => (
-          <NavLink key={item.href} item={item} pathname={pathname} />
+          <NavLink
+            key={item.href}
+            item={item}
+            pathname={pathname}
+            badge={
+              pendingCount > 0 &&
+              (item.href === "/inicio" || item.href === "/pagos")
+                ? pendingCount
+                : undefined
+            }
+          />
         ))}
 
         <p className="hidden px-3 pb-1.5 pt-5 text-xs font-medium text-muted-foreground md:block">

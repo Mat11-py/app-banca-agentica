@@ -230,6 +230,17 @@ export async function getActiveRules(userId: string) {
   return data;
 }
 
+export async function getPayrollRun(userId: string, period: string) {
+  const { data, error } = await getSupabase()
+    .from("payroll_runs")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("period", period)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 export async function getOrCreatePayrollRun(userId: string, period: string) {
   const existing = await getSupabase()
     .from("payroll_runs")
@@ -421,6 +432,25 @@ export async function upsertIncomeTag(input: {
     currency: input.currency,
   });
   if (error) throw error;
+}
+
+export async function deleteIncomeForTransaction(
+  userId: string,
+  transactionId: string,
+) {
+  const db = getSupabase();
+  const allocations = await db
+    .from("allocations")
+    .delete()
+    .eq("user_id", userId)
+    .eq("source_transaction_id", transactionId);
+  if (allocations.error) throw allocations.error;
+  const tags = await db
+    .from("income_tags")
+    .delete()
+    .eq("user_id", userId)
+    .eq("transaction_id", transactionId);
+  if (tags.error) throw tags.error;
 }
 
 export async function listIncomeTags(userId: string) {

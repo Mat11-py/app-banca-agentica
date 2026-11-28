@@ -155,7 +155,25 @@ Excluido: `mcp_auth` (helper de Cursor, no es tool de Belo).
 - SyncBeacon cada 60s; chat con `get_fx` / `explain_movement`.
 - Explicación al pasar a SUCCESS en executor.
 
+### Saldos en Inicio — 2026-11-28
+
+Diferencia MCP vs el esquema supuesto en §6.2: `belo_get_balances` no trae `currency` ni `amount`. Cada ítem trae `currencyCode`, `available` (string decimal), `name`, `decimals`, `earned` y, si rinde, `yield.rate` **con el signo `%`** (`"3.32%"`, no `"3.32"`). `normalizeBalances` copia `currency`/`amount` para la UI y el motor de reglas. `formatMoney` muestra "—" si el monto no es string, en vez de romper la página.
+
+### Login local (`?error=belo_callback`) — 2026-11-28
+
+Diferencia MCP vs §6.6: `belo_get_deposit_addresses` no trae `address`. Cada ítem vive en `data[]` con `currencyCode`, `network` y **`value`**. La app leía `address`, la lista quedaba vacía y el callback abortaba aunque el permiso ya estaba concedido. `pickDepositAddress` usa `value` (y `address` si apareciera) y elige la dirección menor por moneda + red, para que el fingerprint no cambie si Belo reordena la lista.
+
+Además el callback llegaba dos veces con el mismo `code` (navegación + prefetch de Next). El código de Belo es de un solo uso: la segunda llamada respondía “grant invalid”. Ahora las dos comparten un solo canje. “Entrar con Belo” es un `<a>`, no un `Link`, para no disparar el login dos veces.
+
 ### Layout (Impeccable, sin tocar fondo)
 - Fondo `#F4F5F7` y paleta §11.2 intactos.
 - Shell sticky + nav activa; ritmo `--space-*`; superficies `surface` / `surface-raise`; tipografía display/cuerpo; money tabular; focus/selection.
 - LogoSlot sin `fs` en cliente (resolve en servidor).
+
+### Cobros que arman sobres — 2026-11-28
+
+Lectura real de `belo_list_transactions` (página 1, límite 20): `data: []`, `pagination.total: 0`. Esta cuenta no tiene movimientos, así que la forma se tomó del contrato de esa misma respuesta.
+
+- `receipt.counterparty` es un objeto (`name`, `bank`, `belotag`), no un texto. La app usa `name`, si no `belotag`, y si no `metadata.address`. Si el valor no es string, se ignora.
+- `receipt.debits` es lo que salió de cada saldo de esta cuenta. Una transferencia con un `amount` mayor a cero ahí es un pago saliente y no arma sobres. Un `deposit`, o un `transfer` sin esos débitos, sí.
+- Si ese pago saliente ya había generado sobres, al volver a verlo se borran.

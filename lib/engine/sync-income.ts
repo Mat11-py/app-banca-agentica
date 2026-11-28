@@ -1,31 +1,39 @@
 import { allocateIncome } from "@/lib/engine/allocations";
 import { DEFAULT_RULES } from "@/lib/engine/default-rules";
+import {
+  counterpartyLabel,
+  isOutgoingTransfer,
+  transactionsForEnvelopes,
+} from "@/lib/engine/income";
 import { RulesSchema } from "@/lib/engine/rules.schema";
 import {
+  deleteIncomeForTransaction,
   getActiveRules,
   getAgencyProfile,
   saveAllocations,
   upsertIncomeTag,
 } from "@/lib/db/queries";
 
-function asTxList(raw: unknown): Array<Record<string, unknown>> {
-  if (Array.isArray(raw)) return raw as Array<Record<string, unknown>>;
-  if (raw && typeof raw === "object" && "data" in raw) {
-    const data = (raw as { data: unknown }).data;
-    if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
-  }
-  return [];
-}
-
 function txAmount(tx: Record<string, unknown>): string | null {
-  const candidates = [tx.amount, tx.netAmount, (tx.receipt as { netAmount?: string } | undefined)?.netAmount];
-  for (const c of candidates) {
-    if (typeof c === "string" && /^\d+(\.\d+)?$/.test(c)) return c;
+  const receipt = tx.receipt as { netAmount?: unknown } | undefined;
+  const candidates = [tx.amount, tx.netAmount, receipt?.netAmount];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && /^\d+(\.\d+)?$/.test(candidate)) {
+      return candidate;
+    }
   }
   return null;
 }
 
-/** Detecta cobros (deposit) y arma sobres + etiqueta de cliente. */
+function txCurrency(tx: Record<string, unknown>): string | null {
+  if (typeof tx.currency === "string" && tx.currency) return tx.currency;
+  if (typeof tx.currencyCode === "string" && tx.currencyCode) {
+    return tx.currencyCode;
+  }
+  return null;
+}
+
+/** Detecta cobros recibidos y arma sobres + etiqueta de cliente. */
 export async function syncIncomingDeposits(
   userId: string,
   transactionsRaw: unknown,
@@ -40,19 +48,32 @@ export async function syncIncomingDeposits(
     ? (profile!.clients as string[])
     : [];
 
-  const txs = asTxList(transactionsRaw).filter((tx) => {
-    const type = String(tx.type ?? "");
-    return type === "deposit" || type === "transfer";
-  });
+  const listed = Array.isArray(transactionsRaw)
+    ? transactionsRaw
+    : transactionsRaw &&
+        typeof transactionsRaw === "object" &&
+        "data" in transactionsRaw &&
+        Array.isArray((transactionsRaw as { data: unknown }).data)
+      ? ((transactionsRaw as { data: unknown[] }).data as Array<
+          Record<string, unknown>
+        >)
+      : [];
 
-  for (const tx of txs) {
+  for (const tx of listed) {
+    if (!tx || typeof tx !== "object") continue;
+    const id = typeof tx.id === "string" ? tx.id : null;
+    if (!id) continue;
+    if (String(tx.status ?? "") && String(tx.status) !== "success") continue;
+    if (isOutgoingTransfer(tx)) {
+      await deleteIncomeForTransaction(userId, id);
+    }
+  }
+
+  for (const tx of transactionsForEnvelopes(transactionsRaw)) {
     const id = typeof tx.id === "string" ? tx.id : null;
     const amount = txAmount(tx);
-    const currency = typeof tx.currency === "string" ? tx.currency : null;
+    const currency = txCurrency(tx);
     if (!id || !amount || !currency) continue;
-
-    const status = String(tx.status ?? "");
-    if (status && status !== "success") continue;
 
     const slices = allocateIncome({ amount, currency }, rules);
     await saveAllocations({
@@ -62,14 +83,10 @@ export async function syncIncomingDeposits(
       slices,
     });
 
-    const counterparty =
-      (tx.receipt as { counterparty?: string } | undefined)?.counterparty ??
-      (typeof tx.metadata === "object" && tx.metadata
-        ? String((tx.metadata as { counterparty?: string }).counterparty ?? "")
-        : "");
+    const counterparty = counterpartyLabel(tx);
     const match =
-      clients.find((c) =>
-        counterparty.toLowerCase().includes(String(c).toLowerCase()),
+      clients.find((client) =>
+        counterparty.toLowerCase().includes(String(client).toLowerCase()),
       ) ?? (counterparty || null);
 
     await upsertIncomeTag({

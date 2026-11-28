@@ -5,21 +5,55 @@ import { AppShell } from "@/components/AppShell";
 import { toUserFacingError } from "@/lib/belo/errors";
 import { beloRead } from "@/lib/belo/tools";
 import {
+  getActiveRules,
+  getAgencyProfile,
   getBeloConnection,
+  getPayrollRun,
   listAllocations,
   listIncomeTags,
+  listPaymentsForRun,
 } from "@/lib/db/queries";
 import { ENVELOPE_LABELS, type Envelope } from "@/lib/engine/allocations";
+import { DEFAULT_RULES } from "@/lib/engine/default-rules";
+import { isOutgoingTransfer } from "@/lib/engine/income";
+import {
+  envelopeBalances,
+  envelopeShareLabel,
+} from "@/lib/engine/month-envelopes";
 import {
   txStatusLabel,
   txStatusTone,
   txTypeLabel,
 } from "@/lib/engine/payment-labels";
+import { summarizePayroll } from "@/lib/engine/payroll-summary";
+import { RulesSchema, type Rules } from "@/lib/engine/rules.schema";
 import { syncIncomingDeposits } from "@/lib/engine/sync-income";
-import { add, formatMoney } from "@/lib/money";
+import { formatMoney } from "@/lib/money";
 import { getSession } from "@/lib/session";
+import { isInLimaPeriod, isWithinLastDays, limaPeriod } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
+
+const ENVELOPES = Object.keys(ENVELOPE_LABELS) as Envelope[];
+
+function movementLabel(tx: Record<string, unknown>): string {
+  if (String(tx.type ?? "") === "transfer" && !isOutgoingTransfer(tx)) {
+    return "Cobro recibido";
+  }
+  return txTypeLabel(typeof tx.type === "string" ? tx.type : undefined);
+}
+
+function moneyOf(tx: Record<string, unknown>): { amount: string; currency: string } | null {
+  const amount = typeof tx.amount === "string" ? tx.amount : "";
+  const currency =
+    typeof tx.currency === "string"
+      ? tx.currency
+      : typeof tx.currencyCode === "string"
+        ? tx.currencyCode
+        : "";
+  if (!amount || !currency) return null;
+  return { amount, currency };
+}
 
 export default async function InicioPage() {
   const session = await getSession();
@@ -30,9 +64,16 @@ export default async function InicioPage() {
     redirect("/");
   }
 
+  const period = limaPeriod();
+  const profile = await getAgencyProfile(session.userId).catch(() => null);
+  const agencyName =
+    profile && typeof profile.agency_name === "string" && profile.agency_name.trim()
+      ? profile.agency_name.trim()
+      : null;
+
   let balances: Array<{ currency: string; amount: string }> = [];
   let loadError: { message: string; nextAction: string } | null = null;
-  let transactions: unknown[] = [];
+  let transactions: Array<Record<string, unknown>> = [];
 
   try {
     balances = await beloRead.getBalances(session.userId);
@@ -49,10 +90,12 @@ export default async function InicioPage() {
       limit: 20,
       page: 1,
     });
-    if (Array.isArray(raw)) transactions = raw;
+    if (Array.isArray(raw)) transactions = raw as Array<Record<string, unknown>>;
     else if (raw && typeof raw === "object" && "data" in raw) {
       const data = (raw as { data: unknown }).data;
-      if (Array.isArray(data)) transactions = data;
+      if (Array.isArray(data)) {
+        transactions = data as Array<Record<string, unknown>>;
+      }
     }
     await syncIncomingDeposits(session.userId, raw).catch(() => undefined);
   } catch {
@@ -61,36 +104,58 @@ export default async function InicioPage() {
 
   const allocations = await listAllocations(session.userId).catch(() => []);
   const incomeTags = await listIncomeTags(session.userId).catch(() => []);
-
-  const envelopeTotals: Record<Envelope, { amount: string; currency: string }> =
-    {
-      payroll: { amount: "0.00", currency: "USD" },
-      taxes: { amount: "0.00", currency: "USD" },
-      operations: { amount: "0.00", currency: "USD" },
-      free: { amount: "0.00", currency: "USD" },
-    };
-  for (const row of allocations) {
-    const env = row.envelope as Envelope;
-    if (!envelopeTotals[env]) continue;
-    envelopeTotals[env] = {
-      amount: add(envelopeTotals[env].amount, String(row.amount)),
-      currency: String(row.currency || envelopeTotals[env].currency),
-    };
+  const active = await getActiveRules(session.userId).catch(() => null);
+  let rules: Rules = DEFAULT_RULES;
+  if (active?.rules) {
+    const parsed = RulesSchema.safeParse(active.rules);
+    if (parsed.success) rules = parsed.data;
   }
 
+  const run = await getPayrollRun(session.userId, period).catch(() => null);
+  const payments = run?.id
+    ? await listPaymentsForRun(session.userId, String(run.id)).catch(() => [])
+    : [];
+  const summary = summarizePayroll(payments);
+  const successPayroll = payments
+    .filter((payment) => String(payment.state) === "SUCCESS")
+    .map((payment) => ({
+      amount: String(payment.amount),
+      currency: String(payment.currency),
+    }));
+
+  const envelopes = envelopeBalances({
+    allocations: allocations.map((row) => ({
+      envelope: String(row.envelope),
+      amount: String(row.amount),
+      currency: String(row.currency || "USD"),
+      createdAt: String(row.created_at ?? ""),
+    })),
+    successPayroll,
+    period,
+  });
+
+  const monthIncome = incomeTags.filter((tag) =>
+    isInLimaPeriod(tag.created_at, period),
+  );
   const lastIncome = incomeTags[0] as
     | {
         amount?: string | number;
         currency?: string;
         client_name?: string | null;
+        created_at?: string;
       }
     | undefined;
+  const showBanner = Boolean(
+    lastIncome?.amount && isWithinLastDays(lastIncome.created_at, 7),
+  );
 
   return (
-    <AppShell scopesOk={connection.scopes_ok}>
+    <AppShell agencyName={agencyName} scopesOk={connection.scopes_ok}>
       <div className="page-stack">
         <header className="page-header">
-          <h1 className="page-title">Inicio</h1>
+          <h1 className="page-title">
+            {agencyName ? `Hola, ${agencyName}` : "Hola"}
+          </h1>
           <p className="page-lede">
             Caja, sobres y cobros según tus reglas.
           </p>
@@ -111,22 +176,52 @@ export default async function InicioPage() {
           </div>
         ) : null}
 
-        {lastIncome?.amount ? (
+        {showBanner && lastIncome?.amount ? (
           <div className="notice">
             <Info aria-hidden />
-            <p>
-              Llegó{" "}
-              <span className="money font-semibold">
-                {formatMoney(
-                  String(lastIncome.amount),
-                  lastIncome.currency || "USD",
-                )}
-              </span>
-              {lastIncome.client_name ? ` de ${lastIncome.client_name}` : ""}.
-              Se separó en sobres según tus reglas.
-            </p>
+            <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+              <p>
+                Llegó{" "}
+                <span className="money font-semibold">
+                  {formatMoney(
+                    String(lastIncome.amount),
+                    lastIncome.currency || "USD",
+                  )}
+                </span>
+                {lastIncome.client_name ? ` de ${lastIncome.client_name}` : ""}.
+                Se separó en sobres según tus reglas.
+              </p>
+              <Link href="/pagos" className="btn-secondary shrink-0">
+                Revisar corrida de pagos
+              </Link>
+            </div>
           </div>
         ) : null}
+
+        <section className="surface-raise p-5 sm:p-6">
+          <h2 className="section-title">Pendiente de tu aprobación</h2>
+          {run ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                {summary.total} {summary.total === 1 ? "pago" : "pagos"}:{" "}
+                {summary.comply} cumplen, {summary.exception} necesitan
+                excepción y {summary.awaitingBelo} esperan aprobación en Belo.
+              </p>
+              <Link href="/pagos" className="btn-primary shrink-0">
+                Revisar y aprobar
+              </Link>
+            </div>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                Aún no preparas la nómina de este mes.
+              </p>
+              <Link href="/pagos" className="btn-primary shrink-0">
+                Preparar corrida
+              </Link>
+            </div>
+          )}
+        </section>
 
         {loadError ? (
           <div className="notice" data-tone="danger" role="alert">
@@ -146,21 +241,16 @@ export default async function InicioPage() {
               </p>
             ) : (
               <ul className="mt-4 flex flex-col">
-                {balances.map((b, i) => (
+                {balances.map((balance) => (
                   <li
-                    key={b.currency}
+                    key={balance.currency}
                     className="flex items-baseline justify-between gap-4 border-b border-line py-3 first:pt-0 last:border-0 last:pb-0"
                   >
                     <span className="text-sm font-medium text-muted-foreground">
-                      {b.currency}
+                      {balance.currency}
                     </span>
-                    <span
-                      className={[
-                        "stat-value",
-                        i === 0 ? "text-3xl" : "text-xl",
-                      ].join(" ")}
-                    >
-                      {formatMoney(b.amount, b.currency)}
+                    <span className="stat-value text-xl">
+                      {formatMoney(balance.amount, balance.currency)}
                     </span>
                   </li>
                 ))}
@@ -179,30 +269,44 @@ export default async function InicioPage() {
             </p>
           </div>
           <ul className="stat-grid grid-cols-2 lg:grid-cols-4">
-            {(Object.keys(ENVELOPE_LABELS) as Envelope[]).map((key) => (
-              <li key={key}>
-                <p className="label-muted">{ENVELOPE_LABELS[key]}</p>
-                <p className="stat-value mt-1.5 text-xl">
-                  {formatMoney(
-                    envelopeTotals[key].amount,
-                    envelopeTotals[key].currency,
+            {ENVELOPES.map((key) => {
+              const lines = envelopes[key];
+              return (
+                <li key={key}>
+                  <p className="label-muted">{ENVELOPE_LABELS[key]}</p>
+                  {lines.length === 0 ? (
+                    <p className="stat-value mt-1.5 text-xl">
+                      {formatMoney("0.00", "USD")}
+                    </p>
+                  ) : (
+                    lines.map((line) => (
+                      <p
+                        key={line.currency}
+                        className="stat-value mt-1.5 text-xl"
+                      >
+                        {formatMoney(line.amount, line.currency)}
+                      </p>
+                    ))
                   )}
-                </p>
-              </li>
-            ))}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {envelopeShareLabel(rules, key)}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         </section>
 
         <div className="grid gap-4 lg:grid-cols-2">
           <section className="surface p-5">
             <h2 className="section-title">Cobros del mes</h2>
-            {incomeTags.length === 0 ? (
+            {monthIncome.length === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">
                 Cuando entre un cobro lo vas a ver aquí, con su cliente.
               </p>
             ) : (
               <ul className="mt-3 flex flex-col text-sm">
-                {incomeTags.slice(0, 8).map((tag) => (
+                {monthIncome.slice(0, 8).map((tag) => (
                   <li
                     key={String(tag.transaction_id)}
                     className="flex justify-between gap-3 border-b border-line py-2.5 last:border-0"
@@ -236,31 +340,27 @@ export default async function InicioPage() {
             ) : (
               <ul className="mt-3 flex flex-col text-sm">
                 {transactions.slice(0, 6).map((tx, i) => {
-                  const row = tx as {
-                    id?: string;
-                    type?: string;
-                    status?: string;
-                    currency?: string;
-                    amount?: string;
-                  };
+                  const money = moneyOf(tx);
                   return (
                     <li
-                      key={row.id ?? String(i)}
+                      key={typeof tx.id === "string" ? tx.id : String(i)}
                       className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-0"
                     >
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <span>{txTypeLabel(row.type)}</span>
+                        <span>{movementLabel(tx)}</span>
                         <span
                           className="status-pill"
-                          data-tone={txStatusTone(row.status)}
+                          data-tone={txStatusTone(
+                            typeof tx.status === "string" ? tx.status : undefined,
+                          )}
                         >
-                          {txStatusLabel(row.status)}
+                          {txStatusLabel(
+                            typeof tx.status === "string" ? tx.status : undefined,
+                          )}
                         </span>
                       </span>
                       <span className="money shrink-0 font-medium">
-                        {row.amount && row.currency
-                          ? formatMoney(row.amount, row.currency)
-                          : "—"}
+                        {money ? formatMoney(money.amount, money.currency) : "—"}
                       </span>
                     </li>
                   );
