@@ -54,7 +54,7 @@ async function main() {
     user_id: userId,
     version: 1,
     raw_text:
-      "40% nómina, 15% impuestos, 10% operación. Solo colaboradores. Fuera de nómina >500 USD pide permiso.",
+      "40% nómina, 15% impuestos, 10% operación. Solo colaboradores. Fuera de nómina >500 USDT pide permiso.",
     rules: DEFAULT_RULES,
     ambiguities: [],
     status: "active",

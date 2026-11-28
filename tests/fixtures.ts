@@ -23,9 +23,9 @@ export const baseRules: Rules = {
   limits: {
     outsidePayrollRequiresApprovalAbove: {
       amount: "500.00",
-      currency: "USD",
+      currency: "USDT",
     },
-    monthlyOutflowCap: { amount: "10000.00", currency: "USD" },
+    monthlyOutflowCap: { amount: "10000.00", currency: "USDT" },
   },
 };
 
@@ -33,7 +33,7 @@ export const collaborator: CollaboratorCtx = {
   id: "col-1",
   active: true,
   agreedAmount: "700.00",
-  currency: "USD",
+  currency: "USDT",
   address: "@lucia.equipo",
   addressType: "BELOTAG",
 };
@@ -49,7 +49,7 @@ export const networks: NetworkCtx[] = [
 ];
 
 export const balances: BalanceCtx[] = [
-  { currency: "USD", amount: "5000.00" },
+  { currency: "USDT", amount: "5000.00" },
 ];
 
 export function ctx(partial?: Partial<EvaluateContext>): EvaluateContext {

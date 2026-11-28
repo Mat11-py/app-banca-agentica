@@ -12,7 +12,7 @@ type Tone = "ok" | "warn" | "danger";
 
 export function ReglasClient() {
   const [text, setText] = useState(
-    "40% nómina, 15% impuestos, 10% operación. Solo pagar a colaboradores registrados. Fuera de nómina pedir permiso arriba de 500 USD.",
+    "40% nómina, 15% impuestos, 10% operación. Solo pagar a colaboradores registrados. Fuera de nómina pedir permiso arriba de 500 USDT.",
   );
   const [result, setResult] = useState<{
     rules?: unknown;

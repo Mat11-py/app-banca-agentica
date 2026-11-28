@@ -8,7 +8,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "700.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@lucia.equipo",
         addressType: "BELOTAG",
         kind: "payroll",
@@ -24,7 +24,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "900.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@lucia.equipo",
         addressType: "BELOTAG",
         kind: "payroll",
@@ -40,7 +40,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "100.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@promo.cripto",
         addressType: "BELOTAG",
         kind: "outside",
@@ -56,7 +56,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "700.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@otra.cuenta",
         addressType: "BELOTAG",
         kind: "payroll",
@@ -72,7 +72,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "700.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@lucia.equipo",
         addressType: "BELOTAG",
         kind: "payroll",
@@ -92,7 +92,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "0.50",
-        currency: "USD",
+        currency: "USDT",
         address: "@lucia.equipo",
         addressType: "BELOTAG",
         kind: "payroll",
@@ -111,23 +111,23 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "700.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@lucia.equipo",
         addressType: "BELOTAG",
         kind: "payroll",
         collaboratorId: collaborator.id,
       },
       baseRules,
-      ctx({ balances: [{ currency: "USD", amount: "10.00" }] }),
+      ctx({ balances: [{ currency: "USDT", amount: "10.00" }] }),
     );
     expect(result.decision).toBe("BLOCK");
   });
 
-  it("8. Pago fuera de nómina mayor a USD 500 → NEEDS_EXCEPTION", () => {
+  it("8. Pago fuera de nómina mayor a USDT 500 → NEEDS_EXCEPTION", () => {
     const result = evaluatePayment(
       {
         amount: "600.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@lucia.equipo",
         addressType: "BELOTAG",
         kind: "outside",
@@ -153,7 +153,7 @@ describe("evaluatePayment — batería 10 casos", () => {
     const result = evaluatePayment(
       {
         amount: "2000.00",
-        currency: "USD",
+        currency: "USDT",
         address: "@x",
         addressType: "BELOTAG",
         kind: "outside",

@@ -28,7 +28,7 @@ Nombre: ${profile?.agency_name ?? "Estudio Nómada"}
 País: ${profile?.base_country ?? "PE"}
 Equipo: ${profile?.team_size ?? "8"}
 Clientes: ${JSON.stringify(profile?.clients ?? ["Cliente US A", "Cliente US B"])}
-Cobros en USD. Separar nómina, impuestos y operación.
+Cobros en USDT. Separar nómina, impuestos y operación.
 Incluye tope fuera de nómina y solo destinos registrados.
 Para impuestos: avisa que hay que revisarlo con el contador.`;
 

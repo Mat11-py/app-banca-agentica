@@ -111,7 +111,7 @@ const RESPONSE_SCHEMA = {
 
 const SYSTEM = `Interpretas reglas de tesorería y respondes solo el JSON del esquema.
 Porcentajes sin signo, como string ("40", no "40%" ni 40).
-Montos como string decimal ("500.00"). La moneda en mayúsculas ("USD").
+Montos como string decimal ("500.00"). La moneda en mayúsculas ("USDT").
 Si no dicen el día de pago, usa last_day.
 Si no dicen otra cosa, payAgreedAmountOnly es true.
 No agregues ambiguities por supuestos que ya tomaste.

@@ -19,8 +19,8 @@ export const DEFAULT_RULES: Rules = {
   limits: {
     outsidePayrollRequiresApprovalAbove: {
       amount: "500.00",
-      currency: "USD",
+      currency: "USDT",
     },
-    monthlyOutflowCap: { amount: "10000.00", currency: "USD" },
+    monthlyOutflowCap: { amount: "10000.00", currency: "USDT" },
   },
 };

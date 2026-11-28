@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { CircleExclamationPoint, Info } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { DepositAddressesButton } from "@/components/DepositAddressesButton";
 import { toUserFacingError } from "@/lib/belo/errors";
 import { beloRead } from "@/lib/belo/tools";
 import {
@@ -28,7 +29,7 @@ import {
 import { summarizePayroll } from "@/lib/engine/payroll-summary";
 import { RulesSchema, type Rules } from "@/lib/engine/rules.schema";
 import { syncIncomingDeposits } from "@/lib/engine/sync-income";
-import { formatMoney } from "@/lib/money";
+import { currencyName, formatMoney, gt } from "@/lib/money";
 import { getSession } from "@/lib/session";
 import { isInLimaPeriod, isWithinLastDays, limaPeriod } from "@/lib/time";
 
@@ -127,7 +128,7 @@ export default async function InicioPage() {
     allocations: allocations.map((row) => ({
       envelope: String(row.envelope),
       amount: String(row.amount),
-      currency: String(row.currency || "USD"),
+      currency: String(row.currency || "USDT"),
       createdAt: String(row.created_at ?? ""),
     })),
     successPayroll,
@@ -185,7 +186,7 @@ export default async function InicioPage() {
                 <span className="money font-semibold">
                   {formatMoney(
                     String(lastIncome.amount),
-                    lastIncome.currency || "USD",
+                    lastIncome.currency || "USDT",
                   )}
                 </span>
                 {lastIncome.client_name ? ` de ${lastIncome.client_name}` : ""}.
@@ -234,27 +235,52 @@ export default async function InicioPage() {
           </div>
         ) : (
           <section className="surface-raise p-5 sm:p-6">
-            <h2 className="label-muted">Caja total</h2>
-            {balances.length === 0 ? (
-              <p className="mt-4 text-sm text-muted-foreground">
-                Todavía no hay saldos en tu cuenta de Belo.
-              </p>
-            ) : (
+            <h2 className="label-muted">Caja</h2>
+            {balances.some((balance) => {
+              try {
+                return gt(balance.amount, "0");
+              } catch {
+                return false;
+              }
+            }) ? (
               <ul className="mt-4 flex flex-col">
-                {balances.map((balance) => (
-                  <li
-                    key={balance.currency}
-                    className="flex items-baseline justify-between gap-4 border-b border-line py-3 first:pt-0 last:border-0 last:pb-0"
-                  >
-                    <span className="text-sm font-medium text-muted-foreground">
-                      {balance.currency}
-                    </span>
-                    <span className="stat-value text-xl">
-                      {formatMoney(balance.amount, balance.currency)}
-                    </span>
-                  </li>
-                ))}
+                {balances.flatMap((balance) => {
+                  try {
+                    if (!gt(balance.amount, "0")) return [];
+                  } catch {
+                    return [];
+                  }
+                  const name = currencyName(balance.currency);
+                  return [
+                    <li
+                      key={balance.currency}
+                      className="flex items-baseline justify-between gap-4 border-b border-line py-3 first:pt-0 last:border-0 last:pb-0"
+                    >
+                      <span className="text-sm text-muted-foreground">
+                        {name ? (
+                          <>
+                            {name}{" "}
+                            <span className="text-xs">{balance.currency}</span>
+                          </>
+                        ) : (
+                          balance.currency
+                        )}
+                      </span>
+                      <span className="stat-value text-xl">
+                        {formatMoney(balance.amount, balance.currency)}
+                      </span>
+                    </li>,
+                  ];
+                })}
               </ul>
+            ) : (
+              <div className="mt-4">
+                <p className="text-sm text-muted-foreground">
+                  Tu cuenta Belo está en cero. Para probar, recibe un pago o
+                  deposita un monto chico.
+                </p>
+                <DepositAddressesButton />
+              </div>
             )}
           </section>
         )}
@@ -276,7 +302,7 @@ export default async function InicioPage() {
                   <p className="label-muted">{ENVELOPE_LABELS[key]}</p>
                   {lines.length === 0 ? (
                     <p className="stat-value mt-1.5 text-xl">
-                      {formatMoney("0.00", "USD")}
+                      {formatMoney("0.00", "USDT")}
                     </p>
                   ) : (
                     lines.map((line) => (

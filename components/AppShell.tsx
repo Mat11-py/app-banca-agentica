@@ -1,6 +1,7 @@
 import { Sidebar } from "@/components/Sidebar";
 import { SyncBeacon } from "@/components/SyncBeacon";
 import { resolveLogoSrc } from "@/lib/brand-logo";
+import { migrateStoredUsd } from "@/lib/db/migrate-usdt";
 import {
   getAgencyProfile,
   getPayrollRun,
@@ -18,6 +19,7 @@ async function shellContext(agencyName?: string | null, pendingCount?: number) {
   }
   const session = await getSession();
   if (!session) return { name: name ?? null, pending };
+  await migrateStoredUsd(session.userId).catch(() => undefined);
   if (name === undefined) {
     const profile = await getAgencyProfile(session.userId).catch(() => null);
     name =

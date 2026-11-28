@@ -6,18 +6,50 @@ export function d(value: string | Decimal): Decimal {
   return value instanceof Decimal ? value : new Decimal(value);
 }
 
-/** Formato UI: "USD 4.800" / "400 USDT" — montos como string decimal. */
-export function formatMoney(amount: string, currency: string): string {
-  const neg = amount.startsWith("-");
-  const raw = neg ? amount.slice(1) : amount;
+/** Formato UI: "1.234,50 USDT". Montos como string decimal. */
+const SIX_DECIMALS = new Set(["BTC", "ETH", "SOL"]);
+
+export const CURRENCY_NAMES: Record<string, string> = {
+  USDT: "Dólar digital",
+  USDC: "Dólar digital",
+  PERt: "Soles digitales",
+  ARGt: "Pesos argentinos digitales",
+  BRAt: "Reales digitales",
+  COLt: "Pesos colombianos digitales",
+  MEXt: "Pesos mexicanos digitales",
+  CHLt: "Pesos chilenos digitales",
+  BOLt: "Bolivianos digitales",
+};
+
+export function currencyName(code: string): string | null {
+  return CURRENCY_NAMES[code] ?? null;
+}
+
+function groupedAmount(normalized: string): string {
+  const neg = normalized.startsWith("-");
+  const raw = neg ? normalized.slice(1) : normalized;
   const [intPart, frac] = raw.split(".");
   const withSep = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   const body = frac != null && frac !== "" ? `${withSep},${frac}` : withSep;
-  const signed = neg ? `-${body}` : body;
-  if (currency === "USD" || currency === "USDT" || currency === "USDC") {
-    return `${currency} ${signed}`;
+  return neg ? `-${body}` : body;
+}
+
+export function formatMoney(amount: string, currency: string): string {
+  if (typeof amount !== "string" || amount.length === 0) return "—";
+  const code = typeof currency === "string" && currency.length > 0 ? currency : "";
+  let normalized: string;
+  try {
+    const value = d(amount);
+    if (SIX_DECIMALS.has(code)) {
+      normalized = value.toFixed(6).replace(/\.?0+$/, "");
+    } else {
+      normalized = value.toFixed(2);
+    }
+  } catch {
+    return "—";
   }
-  return `${signed} ${currency}`;
+  const signed = groupedAmount(normalized);
+  return code ? `${signed} ${code}` : signed;
 }
 
 export function sumAmounts(amounts: string[]): string {

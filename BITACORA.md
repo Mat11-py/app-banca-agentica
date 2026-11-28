@@ -177,3 +177,7 @@ Lectura real de `belo_list_transactions` (página 1, límite 20): `data: []`, `p
 - `receipt.counterparty` es un objeto (`name`, `bank`, `belotag`), no un texto. La app usa `name`, si no `belotag`, y si no `metadata.address`. Si el valor no es string, se ignora.
 - `receipt.debits` es lo que salió de cada saldo de esta cuenta. Una transferencia con un `amount` mayor a cero ahí es un pago saliente y no arma sobres. Un `deposit`, o un `transfer` sin esos débitos, sí.
 - Si ese pago saliente ya había generado sobres, al volver a verlo se borran.
+
+### Moneda base USDT — 2026-11-28
+
+La caja de la agencia usa **USDT**, no USD. `DEFAULT_RULES`, el seed y los colaboradores nuevos quedan en USDT. Si una regla guardada o una fila de colaboradores, sobres, cobros o pagos tiene `currency: "USD"`, se reescribe a `USDT` al abrir la app. El texto libre ("500 USD") no se cambia. `formatMoney` muestra `1.234,50 USDT`: 2 decimales en USDT, USDC y monedas locales digitales; hasta 6 en BTC, ETH y SOL, sin ceros de relleno.

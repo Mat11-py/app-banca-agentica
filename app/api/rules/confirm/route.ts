@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RulesSchema } from "@/lib/engine/rules.schema";
+import { replaceUsdCurrency } from "@/lib/engine/usdt";
 import { getSupabase } from "@/lib/db/supabase";
 import { writeAudit } from "@/lib/db/queries";
 import { getSession } from "@/lib/session";
@@ -22,7 +23,9 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-  const rules = RulesSchema.parse(body.rules);
+  const rules = RulesSchema.parse(
+    replaceUsdCurrency(RulesSchema.parse(body.rules)).value,
+  );
 
   const db = getSupabase();
   await db

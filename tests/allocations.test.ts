@@ -6,7 +6,7 @@ import { add } from "@/lib/money";
 describe("allocateIncome", () => {
   it("separa 40/15/10 y el resto a libre", () => {
     const slices = allocateIncome(
-      { amount: "1000.00", currency: "USD" },
+      { amount: "1000.00", currency: "USDT" },
       DEFAULT_RULES,
     );
     expect(slices.find((s) => s.envelope === "payroll")?.amount).toBe("400.00");

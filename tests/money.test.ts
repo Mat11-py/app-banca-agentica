@@ -11,9 +11,14 @@ describe("money", () => {
     expect(percentOf("100.00", "33.33")).toBe("33.33");
   });
 
-  it("formatea con separador de miles", () => {
-    expect(formatMoney("4800.00", "USD")).toBe("USD 4.800,00");
-    expect(formatMoney("400", "USDT")).toBe("USDT 400");
+  it("formatea con separador de miles y el código al final", () => {
+    expect(formatMoney("4800.00", "USD")).toBe("4.800,00 USD");
+    expect(formatMoney("1234.5", "USDT")).toBe("1.234,50 USDT");
+    expect(formatMoney("400", "USDC")).toBe("400,00 USDC");
+    expect(formatMoney("0.00", "ARGt")).toBe("0,00 ARGt");
+    expect(formatMoney("0.00000000", "BTC")).toBe("0 BTC");
+    expect(formatMoney("1.230000", "ETH")).toBe("1,23 ETH");
+    expect(formatMoney("0.000001239", "SOL")).toBe("0,000001 SOL");
   });
 
   it("add no usa Number/parseFloat", () => {
