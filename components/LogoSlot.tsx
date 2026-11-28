@@ -23,7 +23,7 @@ export function LogoSlot({
         : "relative h-12 w-full";
     return (
       <div
-        className={`${box} overflow-hidden rounded-[12px] bg-black ${className}`}
+        className={`${box} overflow-hidden ${className}`}
       >
         <Image
           src={logoSrc}
