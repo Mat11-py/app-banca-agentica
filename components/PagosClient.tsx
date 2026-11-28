@@ -1,11 +1,36 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CircleCheck, CircleExclamationPoint, Info } from "lucide-react";
 import {
   paymentStateLabel,
+  paymentStateTone,
   ruleDecisionLabel,
+  ruleDecisionTone,
 } from "@/lib/engine/payment-labels";
 import { add, formatMoney } from "@/lib/money";
+
+type Tone = "info" | "ok" | "warn" | "danger";
+type Busy = null | "save" | "prepare" | "approve" | "exception";
+
+const FIELDS = [
+  { key: "name", label: "Nombre", required: true, hint: null },
+  { key: "country", label: "País", required: false, hint: "Opcional" },
+  {
+    key: "agreedAmount",
+    label: "Monto pactado",
+    required: true,
+    hint: "Por persona y por corrida",
+  },
+  { key: "currency", label: "Moneda", required: true, hint: null },
+  { key: "addressType", label: "Canal", required: true, hint: null },
+  {
+    key: "address",
+    label: "Dirección o belotag",
+    required: true,
+    hint: "Como figura en Belo",
+  },
+] as const;
 
 type Collaborator = {
   id: string;
@@ -73,8 +98,15 @@ export function PagosClient({
 }) {
   const [collaborators, setCollaborators] = useState(initialCollaborators);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<Busy>(null);
+  const busy = busyAction !== null;
+  const setBusy = (on: boolean, action: Exclude<Busy, null> = "save") =>
+    setBusyAction(on ? action : null);
+  const [notice, setNotice] = useState<{ text: string; tone: Tone } | null>(
+    null,
+  );
+  const setMessage = (text: string | null, tone: Tone = "info") =>
+    setNotice(text ? { text, tone } : null);
   const [form, setForm] = useState({
     name: "",
     country: "",
@@ -86,7 +118,7 @@ export function PagosClient({
 
   async function addCollaborator(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    setBusy(true, "save");
     setMessage(null);
     try {
       const res = await fetch("/api/collaborators", {
@@ -98,15 +130,19 @@ export function PagosClient({
       if (!res.ok) throw new Error(data.error || "No se pudo guardar");
       setCollaborators((prev) => [...prev, data.collaborator]);
       setForm((f) => ({ ...f, name: "", address: "" }));
+      setMessage(`${data.collaborator?.name ?? "Colaborador"} quedó en el equipo.`, "ok");
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Error");
+      setMessage(
+        err instanceof Error ? err.message : "No se pudo guardar.",
+        "danger",
+      );
     } finally {
       setBusy(false);
     }
   }
 
   async function prepare() {
-    setBusy(true);
+    setBusy(true, "prepare");
     setMessage(null);
     try {
       const res = await fetch("/api/payroll/prepare", {
@@ -123,7 +159,10 @@ export function PagosClient({
           : "Corrida armada con tus reglas activas.",
       );
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Error");
+      setMessage(
+        err instanceof Error ? err.message : "No se pudo preparar.",
+        "danger",
+      );
     } finally {
       setBusy(false);
     }
@@ -139,11 +178,11 @@ export function PagosClient({
       .filter((p) => p.previewId);
 
     if (!toApprove.length) {
-      setMessage("No hay pagos listos para aprobar.");
+      setMessage("No hay pagos listos para aprobar.", "warn");
       return;
     }
 
-    setBusy(true);
+    setBusy(true, "approve");
     setMessage(null);
     try {
       const res = await fetch("/api/payroll/approve", {
@@ -169,7 +208,8 @@ export function PagosClient({
         )
         .join(" · ");
       setMessage(
-        `Enviados a Belo: ${ok}. Fallidos: ${fail}.${failMsg ? ` ${failMsg}` : " Revisá la app de Belo para aprobar."}`,
+        `Enviados a Belo: ${ok}. Fallidos: ${fail}.${failMsg ? ` ${failMsg}` : " Revisa la app de Belo para aprobar."}`,
+        fail > 0 ? "warn" : "ok",
       );
       setPayments((prev) =>
         prev.map((p) => {
@@ -178,7 +218,12 @@ export function PagosClient({
         }),
       );
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Error");
+      setMessage(
+        err instanceof Error
+          ? `No sabemos si se movió dinero: revisá el estado en Movimientos antes de reintentar. ${err.message}`
+          : "No sabemos si se movió dinero: revisá el estado en Movimientos antes de reintentar.",
+        "danger",
+      );
     } finally {
       setBusy(false);
     }
@@ -189,7 +234,7 @@ export function PagosClient({
     action: "approve" | "reject" | "pay_agreed",
     agreedAmount?: string,
   ) {
-    setBusy(true);
+    setBusy(true, "exception");
     try {
       const res = await fetch("/api/payroll/exception", {
         method: "POST",
@@ -208,7 +253,10 @@ export function PagosClient({
         await prepare();
       }
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Error");
+      setMessage(
+        err instanceof Error ? err.message : "No se pudo resolver.",
+        "danger",
+      );
     } finally {
       setBusy(false);
     }
@@ -268,142 +316,76 @@ export function PagosClient({
       <header className="page-header">
         <h1 className="page-title">Pagos al equipo</h1>
         <p className="page-lede">
-          Prepará la corrida, revisá si cumple tus reglas y aprobá antes de
+          Prepara la corrida, revisa si cumple tus reglas y aprueba antes de
           enviar a Belo.
         </p>
       </header>
 
-      {message ? (
-        <p
-          role="status"
-          className="rounded-[14px] border border-primary-line bg-primary-tint px-4 py-3 text-sm text-primary-ink"
+      {notice ? (
+        <div
+          role={notice.tone === "danger" ? "alert" : "status"}
+          className="notice"
+          data-tone={notice.tone === "info" ? undefined : notice.tone}
         >
-          {message}
-        </p>
+          {notice.tone === "ok" ? (
+            <CircleCheck aria-hidden />
+          ) : notice.tone === "info" ? (
+            <Info aria-hidden />
+          ) : (
+            <CircleExclamationPoint aria-hidden />
+          )}
+          <p>{notice.text}</p>
+        </div>
       ) : null}
 
-      <section className="grid gap-3 sm:grid-cols-3">
-        <div className="surface px-4 py-4">
-          <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
-            Personas
-          </p>
-          <p className="mt-2 font-display text-2xl font-semibold tracking-tight">
-            {collaborators.length}
-          </p>
+      <dl className="stat-grid grid-cols-2 sm:grid-cols-[1fr_1fr_2fr]">
+        <div>
+          <dt className="label-muted">Personas</dt>
+          <dd className="stat-value mt-1.5 text-2xl">{collaborators.length}</dd>
         </div>
-        <div className="surface px-4 py-4">
-          <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
-            Países
-          </p>
-          <p className="mt-2 font-display text-2xl font-semibold tracking-tight">
-            {countries.size}
-          </p>
+        <div>
+          <dt className="label-muted">Países</dt>
+          <dd className="stat-value mt-1.5 text-2xl">{countries.size}</dd>
         </div>
-        <div className="surface px-4 py-4 sm:col-span-1">
-          <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
-            Total pactado
-          </p>
-          <p className="money mt-2 font-display text-lg font-semibold tracking-tight">
-            {Object.entries(totalByCurrency)
-              .map(([cur, amt]) => formatMoney(amt, cur))
-              .join(" · ") || "—"}
-          </p>
+        <div className="col-span-2 sm:col-span-1">
+          <dt className="label-muted">Total pactado por corrida</dt>
+          <dd className="stat-value mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-2xl">
+            {Object.keys(totalByCurrency).length === 0
+              ? "—"
+              : Object.entries(totalByCurrency).map(([cur, amt]) => (
+                  <span key={cur} className="whitespace-nowrap">
+                    {formatMoney(amt, cur)}
+                  </span>
+                ))}
+          </dd>
         </div>
-      </section>
-
-      <section className="surface-raise p-5 sm:p-6">
-        <h2 className="font-display text-lg font-semibold tracking-tight">
-          Alta de colaborador
-        </h2>
-        <form
-          onSubmit={addCollaborator}
-          className="mt-5 grid gap-4 sm:grid-cols-2"
-        >
-          {(
-            [
-              ["name", "Nombre", true],
-              ["country", "País", false],
-              ["agreedAmount", "Monto pactado", true],
-              ["currency", "Moneda", true],
-              ["addressType", "Canal", true],
-              ["address", "Dirección / belotag", true],
-            ] as const
-          ).map(([key, label, required]) => (
-            <label key={key} className="field">
-              {label}
-              <input
-                className="field-input"
-                value={form[key]}
-                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                required={required}
-              />
-            </label>
-          ))}
-          <button
-            type="submit"
-            disabled={busy}
-            className="btn-primary sm:col-span-2"
-          >
-            Guardar colaborador
-          </button>
-        </form>
-      </section>
-
-      <section className="surface p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-semibold tracking-tight">
-            Equipo
-            <span className="ml-2 text-sm font-normal text-muted-foreground">
-              {collaborators.length}
-            </span>
-          </h2>
-          <button
-            type="button"
-            onClick={prepare}
-            disabled={busy || collaborators.length === 0}
-            className="btn-primary"
-          >
-            Preparar corrida
-          </button>
-        </div>
-        <ul className="mt-4 divide-y divide-line text-sm">
-          {collaborators.map((c) => (
-            <li
-              key={c.id}
-              className="flex flex-wrap items-baseline justify-between gap-2 py-3"
-            >
-              <span>
-                <span className="font-medium">{c.name}</span>
-                {c.country ? (
-                  <span className="text-muted-foreground"> · {c.country}</span>
-                ) : null}
-                <span className="text-muted-foreground">
-                  {" "}
-                  · {c.address_type} {c.address}
-                </span>
-              </span>
-              <span className="money font-medium">
-                {formatMoney(String(c.agreed_amount), c.currency)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      </dl>
 
       {payments.length > 0 ? (
-        <section className="surface-raise p-5 sm:p-6">
+        <section
+          aria-labelledby="corrida-title"
+          className="surface-raise p-5 sm:p-6"
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-lg font-semibold tracking-tight">
-              Corrida
-            </h2>
+            <div>
+              <h2 id="corrida-title" className="section-title">
+                Corrida
+              </h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Revisa cada pago. Solo se envían los que cumplen tus reglas.
+              </p>
+            </div>
             {quotedAllow.length > 0 ? (
               <button
                 type="button"
                 onClick={approveAllow}
                 disabled={busy}
-                className="inline-flex h-11 items-center rounded-[12px] bg-ok px-4 text-sm font-medium text-white disabled:opacity-50"
+                aria-busy={busyAction === "approve"}
+                className="btn-primary"
               >
-                Aprobar {quotedAllow.length} y enviar a Belo
+                {busyAction === "approve"
+                  ? "Enviando a Belo…"
+                  : `Aprobar ${quotedAllow.length} y enviar a Belo`}
               </button>
             ) : null}
           </div>
@@ -415,44 +397,62 @@ export function PagosClient({
               return (
                 <li
                   key={p.id}
-                  className="rounded-[14px] border border-line px-4 py-3.5 text-sm"
+                  className="rounded-[12px] border border-line px-4 py-3.5 text-sm"
                 >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
                     <strong className="font-medium">
                       {p.collaboratorName ?? p.address}
                     </strong>
-                    <span className="money">
-                      {formatMoney(String(p.amount), p.currency)}
-                      <span className="ml-2 text-muted-foreground">
+                    <span className="flex items-center gap-2.5">
+                      <span
+                        className="status-pill"
+                        data-tone={paymentStateTone(p.state)}
+                      >
                         {paymentStateLabel(p.state)}
+                      </span>
+                      <span className="money font-semibold">
+                        {formatMoney(String(p.amount), p.currency)}
                       </span>
                     </span>
                   </div>
-                  <p className="mt-1.5 text-muted-foreground">
-                    ¿Cumple tus reglas?{" "}
-                    <span className="text-ink">
+                  <p className="mt-2 flex items-center gap-2 text-muted-foreground">
+                    ¿Cumple tus reglas?
+                    <span
+                      className="status-pill"
+                      data-tone={ruleDecisionTone(p.rule_decision)}
+                    >
                       {ruleDecisionLabel(p.rule_decision)}
                     </span>
                   </p>
                   {Array.isArray(p.rule_reasons) && p.rule_reasons.length > 0 ? (
-                    <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-muted-foreground">
                       {p.rule_reasons.map((r) => (
                         <li key={r}>{r}</li>
                       ))}
                     </ul>
                   ) : null}
                   {p.state === "QUOTED" ? (
-                    <div className="mt-3 grid gap-1 rounded-[12px] bg-primary-tint/70 px-3 py-2.5 text-xs text-primary-ink sm:grid-cols-3">
-                      <p>Comisión: {fee ?? "—"}</p>
-                      <p>Se debita: {debits ?? "—"}</p>
-                      <p>Cotización: {left ?? "—"}</p>
-                    </div>
+                    <dl className="mt-3 grid gap-x-4 gap-y-2 rounded-[10px] bg-primary-tint px-3 py-2.5 text-xs text-primary-ink sm:grid-cols-3">
+                      <div>
+                        <dt className="opacity-80">Comisión</dt>
+                        <dd className="money font-medium">{fee ?? "—"}</dd>
+                      </div>
+                      <div>
+                        <dt className="opacity-80">Se debita</dt>
+                        <dd className="money font-medium">{debits ?? "—"}</dd>
+                      </div>
+                      <div>
+                        <dt className="opacity-80">Cotización vence en</dt>
+                        <dd className="money font-medium">{left ?? "—"}</dd>
+                      </div>
+                    </dl>
                   ) : null}
                   {p.state === "NEEDS_EXCEPTION" ? (
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
-                        className="btn-secondary h-9 px-3 text-xs"
+                        disabled={busy}
+                        className="btn-secondary btn-sm"
                         onClick={() =>
                           handleException(p.id, "pay_agreed", String(p.amount))
                         }
@@ -461,14 +461,16 @@ export function PagosClient({
                       </button>
                       <button
                         type="button"
-                        className="h-9 rounded-[10px] bg-warn-soft px-3 text-xs font-medium text-warn-ink"
+                        disabled={busy}
+                        className="btn-quiet-warn btn-sm"
                         onClick={() => handleException(p.id, "approve")}
                       >
                         Aprobar excepción
                       </button>
                       <button
                         type="button"
-                        className="h-9 rounded-[10px] border border-danger/30 px-3 text-xs text-danger"
+                        disabled={busy}
+                        className="btn-quiet-danger btn-sm"
                         onClick={() => handleException(p.id, "reject")}
                       >
                         Rechazar
@@ -481,6 +483,110 @@ export function PagosClient({
           </ul>
         </section>
       ) : null}
+
+      <section aria-labelledby="equipo-title" className="surface p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="equipo-title" className="section-title">
+            Equipo
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              {collaborators.length}
+            </span>
+          </h2>
+          <button
+            type="button"
+            onClick={prepare}
+            disabled={busy || collaborators.length === 0}
+            aria-busy={busyAction === "prepare"}
+            className="btn-primary"
+          >
+            {busyAction === "prepare" ? "Preparando…" : "Preparar corrida"}
+          </button>
+        </div>
+        {collaborators.length === 0 ? (
+          <p className="mt-4 rounded-[12px] border border-dashed border-line px-4 py-6 text-center text-sm text-muted-foreground">
+            Todavía no hay nadie en el equipo. Agregá a tu primer colaborador
+            abajo con su monto pactado y su belotag.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-line text-sm">
+            {collaborators.map((c) => (
+              <li
+                key={c.id}
+                className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3"
+              >
+                <span className="min-w-0">
+                  <span className="font-medium">{c.name}</span>
+                  {c.country ? (
+                    <span className="text-muted-foreground"> · {c.country}</span>
+                  ) : null}
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                    {c.address_type} · {c.address}
+                  </span>
+                </span>
+                <span className="money font-semibold">
+                  {formatMoney(String(c.agreed_amount), c.currency)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section
+        aria-labelledby="alta-title"
+        className="surface p-5 sm:p-6"
+      >
+        <h2 id="alta-title" className="section-title">
+          Agregar colaborador
+        </h2>
+        <form
+          onSubmit={addCollaborator}
+          className="mt-4 grid gap-4 sm:grid-cols-2"
+        >
+          {FIELDS.map(({ key, label, required, hint }) => (
+            <label key={key} className="field">
+              <span className="font-medium">{label}</span>
+              <input
+                className="field-input"
+                value={form[key]}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                required={required}
+                inputMode={key === "agreedAmount" ? "decimal" : undefined}
+                list={
+                  key === "currency"
+                    ? "pagos-currencies"
+                    : key === "addressType"
+                      ? "pagos-channels"
+                      : undefined
+                }
+                autoComplete="off"
+              />
+              {hint ? <span className="field-hint">{hint}</span> : null}
+            </label>
+          ))}
+          <datalist id="pagos-currencies">
+            <option value="USDT" />
+            <option value="USDC" />
+            <option value="ARS" />
+          </datalist>
+          <datalist id="pagos-channels">
+            <option value="BELOTAG" />
+            <option value="CVU" />
+            <option value="CBU" />
+            <option value="ALIAS" />
+          </datalist>
+          <div className="sm:col-span-2">
+            <button
+              type="submit"
+              disabled={busy}
+              aria-busy={busyAction === "save"}
+              className="btn-primary"
+            >
+              {busyAction === "save" ? "Guardando…" : "Guardar colaborador"}
+            </button>
+          </div>
+        </form>
+      </section>
     </div>
   );
 }

@@ -20,14 +20,14 @@ export async function POST(req: NextRequest) {
   }
   const body = (await req.json()) as { text?: string };
   if (!body.text?.trim()) {
-    return NextResponse.json({ error: "Escribí tus reglas" }, { status: 400 });
+    return NextResponse.json({ error: "Escribe tus reglas" }, { status: 400 });
   }
   try {
     const result = await interpretRules({ text: body.text });
     return NextResponse.json(result);
   } catch {
     return NextResponse.json(
-      { error: "No pude interpretar las reglas. Probá de nuevo." },
+      { error: "No pude interpretar las reglas. Prueba de nuevo." },
       { status: 502 },
     );
   }

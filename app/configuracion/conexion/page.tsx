@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { CircleExclamationPoint } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
 import { getBeloConnection } from "@/lib/db/queries";
@@ -12,6 +12,16 @@ export default async function ConexionPage() {
   if (!session) redirect("/");
 
   const connection = await getBeloConnection(session.userId);
+  const status = connection?.status;
+  const statusLabel =
+    status === "connected"
+      ? "Conectado"
+      : status === "needs_reconnect"
+        ? "Necesita reconectar"
+        : "Desconectado";
+  const statusTone =
+    status === "connected" ? "ok" : status === "needs_reconnect" ? "warn" : "danger";
+  const canPay = Boolean(connection?.scopes_ok);
 
   return (
     <AppShell scopesOk={connection?.scopes_ok}>
@@ -19,31 +29,43 @@ export default async function ConexionPage() {
         <header className="page-header">
           <h1 className="page-title">Conexión con Belo</h1>
           <p className="page-lede">
-            Revisá permisos o reconectá si estás en modo lectura.
+            Revisa permisos o reconecta si estás en modo lectura.
           </p>
         </header>
 
-        <div className="surface-raise p-5 text-sm">
-          <p>
-            Estado:{" "}
-            <strong>
-              {connection?.status === "connected"
-                ? "Conectado"
-                : connection?.status === "needs_reconnect"
-                  ? "Necesita reconectar"
-                  : "Desconectado"}
-            </strong>
-          </p>
-          <p className="mt-2 text-muted-foreground">
-            Permisos para pagar:{" "}
-            {connection?.scopes_ok ? "activos" : "faltan o no verificados"}
-          </p>
-        </div>
+        <section className="surface-raise p-5 text-sm">
+          <dl className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3">
+            <dt className="text-muted-foreground">Estado</dt>
+            <dd>
+              <span className="status-pill" data-tone={statusTone}>
+                {statusLabel}
+              </span>
+            </dd>
+            <dt className="text-muted-foreground">Permisos para pagar</dt>
+            <dd>
+              <span className="status-pill" data-tone={canPay ? "ok" : "warn"}>
+                {canPay ? "Activos" : "Faltan o sin verificar"}
+              </span>
+            </dd>
+          </dl>
+          {!canPay ? (
+            <div className="notice mt-4" data-tone="warn">
+              <CircleExclamationPoint aria-hidden />
+              <p>
+                Puedes ver saldos y movimientos, pero no pagar. Reconecta y
+                marca <strong>Transferir</strong> en Belo.
+              </p>
+            </div>
+          ) : null}
+        </section>
 
         <div className="flex flex-wrap gap-3">
-          <Link href="/api/belo/login" className="btn-primary">
+          <a
+            href="/api/belo/login"
+            className={canPay ? "btn-secondary" : "btn-primary"}
+          >
             Reconectar para cambiar permisos
-          </Link>
+          </a>
           <LogoutButton />
         </div>
       </div>

@@ -20,6 +20,21 @@ export function deterministicReceiptExplanation(facts: {
     .join(" ");
 }
 
+const NUMBER = /\d+(?:[.,]\d+)?/g;
+
+/**
+ * Cada número de la salida tiene que estar en la plantilla.
+ * Si aparece uno nuevo, se queda la plantilla.
+ */
+export function keepIfOutputNumbersAreInTemplate(
+  template: string,
+  output: string,
+): string {
+  const allowed = new Set(template.match(NUMBER) ?? []);
+  const used = output.match(NUMBER) ?? [];
+  return used.every((n) => allowed.has(n)) ? output : template;
+}
+
 /** Reescribe la plantilla sin inventar cifras. Si falla, usa la plantilla. */
 export async function polishExplanation(template: string): Promise<string> {
   if (!process.env.GROQ_API_KEY) return template;
@@ -32,16 +47,14 @@ export async function polishExplanation(template: string): Promise<string> {
         {
           role: "system",
           content:
-            "Reescribí en 2 o 3 frases claras. No agregues cifras que no estén en el texto.",
+            "Reescribe en 2 o 3 frases claras. No agregues cifras que no estén en el texto.",
         },
         { role: "user", content: template },
       ],
     });
     const out = completion.choices[0]?.message?.content?.trim();
     if (!out) return template;
-    const numbers = template.match(/\d+(?:[.,]\d+)?/g) ?? [];
-    const ok = numbers.every((n) => out.includes(n));
-    return ok ? out : template;
+    return keepIfOutputNumbersAreInTemplate(template, out);
   } catch {
     return template;
   }

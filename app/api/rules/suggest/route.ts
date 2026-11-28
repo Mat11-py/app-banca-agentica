@@ -29,17 +29,17 @@ País: ${profile?.base_country ?? "PE"}
 Equipo: ${profile?.team_size ?? "8"}
 Clientes: ${JSON.stringify(profile?.clients ?? ["Cliente US A", "Cliente US B"])}
 Cobros en USD. Separar nómina, impuestos y operación.
-Incluí tope fuera de nómina y solo destinos registrados.
-Para impuestos: avisá que hay que revisarlo con el contador.`;
+Incluye tope fuera de nómina y solo destinos registrados.
+Para impuestos: avisa que hay que revisarlo con el contador.`;
 
   try {
     const result = await interpretRules({
       text,
       agencyProfile: profile ?? undefined,
     });
-    if (!result.ambiguities.includes("Revisá los % de impuestos con tu contador")) {
+    if (!result.ambiguities.includes("Revisa los porcentajes de impuestos con tu contador antes de activar.")) {
       result.ambiguities.push(
-        "Revisá los porcentajes de impuestos con tu contador antes de activar.",
+        "Revisa los porcentajes de impuestos con tu contador antes de activar.",
       );
     }
     return NextResponse.json(result);

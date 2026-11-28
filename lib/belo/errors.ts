@@ -33,7 +33,7 @@ export function toUserFacingError(
       moneyMoved: false,
       userMessage:
         "No tenemos permiso suficiente en tu cuenta de Belo para esta acción.",
-      nextAction: "Reconectá con Belo y marcá los permisos necesarios.",
+      nextAction: "Reconecta con Belo y marca los permisos necesarios.",
     };
   }
 
@@ -41,7 +41,7 @@ export function toUserFacingError(
     return {
       moneyMoved: false,
       userMessage: "La cotización venció y no se movió dinero.",
-      nextAction: "Pedí una cotización nueva y volvé a aprobarla.",
+      nextAction: "Pide una cotización nueva y vuelve a aprobarla.",
     };
   }
 
@@ -49,7 +49,7 @@ export function toUserFacingError(
     return {
       moneyMoved: false,
       userMessage: "No se pudo armar la cotización. No se movió dinero.",
-      nextAction: "Revisá el destino y el monto, y probá de nuevo.",
+      nextAction: "Revisa el destino y el monto, y prueba de nuevo.",
     };
   }
 
@@ -58,13 +58,13 @@ export function toUserFacingError(
       moneyMoved: true,
       userMessage:
         "La operación pudo haber quedado a medias. No asumas el resultado.",
-      nextAction: "Revisá el estado del movimiento en la app antes de reintentar.",
+      nextAction: "Revisa el estado del movimiento en la app antes de reintentar.",
     };
   }
 
   return {
     moneyMoved: false,
     userMessage: "No pudimos completar la consulta a tu cuenta.",
-    nextAction: "Probá de nuevo en unos segundos.",
+    nextAction: "Prueba de nuevo en unos segundos.",
   };
 }

@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       const nextAction =
         err && typeof err === "object" && "nextAction" in err
           ? String((err as { nextAction: string }).nextAction)
-          : "Revisá el pago y probá de nuevo.";
+          : "Revisa el pago y prueba de nuevo.";
       const moneyMoved =
         err && typeof err === "object" && "moneyMoved" in err
           ? Boolean((err as { moneyMoved: boolean }).moneyMoved)

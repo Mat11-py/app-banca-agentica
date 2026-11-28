@@ -1,7 +1,15 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { paymentStateLabel } from "@/lib/engine/payment-labels";
+import { Download } from "lucide-react";
+import {
+  paymentStateLabel,
+  paymentStateTone,
+  ruleDecisionLabel,
+  txStatusLabel,
+  txStatusTone,
+  txTypeLabel,
+} from "@/lib/engine/payment-labels";
 import { formatMoney } from "@/lib/money";
 
 type Tx = {
@@ -74,18 +82,24 @@ export function MovimientosClient({
         </header>
         <a
           href={`/api/reconciliation/export?period=${period}`}
-          className="btn-secondary"
+          className="btn-secondary gap-2"
         >
-          Descargar CSV
+          <Download aria-hidden className="size-4" strokeWidth={1.75} />
+          Descargar CSV del mes
         </a>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div
+        role="group"
+        aria-label="Filtrar movimientos"
+        className="flex flex-wrap gap-2"
+      >
         {filters.map((f) => (
           <button
             key={f.id}
             type="button"
             data-active={filter === f.id}
+            aria-pressed={filter === f.id}
             className="chip"
             onClick={() => setFilter(f.id)}
           >
@@ -94,43 +108,64 @@ export function MovimientosClient({
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
         <ul className="surface divide-y divide-line overflow-hidden">
-          {filteredPayments.map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                className={[
-                  "flex w-full justify-between gap-3 px-4 py-3.5 text-left text-sm transition-colors",
-                  selected?.id === p.id
-                    ? "bg-primary-tint"
-                    : "hover:bg-primary-tint/50",
-                ].join(" ")}
-                onClick={() => setSelected(p)}
-              >
-                <span>
-                  <span className="font-medium">{p.collaboratorName}</span>
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {paymentStateLabel(p.state)}
+          {filteredPayments.map((p) => {
+            const isSelected = selected?.id === p.id;
+            return (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  className={[
+                    "flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm transition-colors focus-visible:-outline-offset-2",
+                    isSelected ? "bg-primary-tint" : "hover:bg-primary-tint/50",
+                  ].join(" ")}
+                  onClick={() => setSelected(p)}
+                >
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="truncate font-medium">
+                      {p.collaboratorName}
+                    </span>
+                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      Pago al equipo
+                      <span
+                        className="status-pill"
+                        data-tone={paymentStateTone(p.state)}
+                      >
+                        {paymentStateLabel(p.state)}
+                      </span>
+                    </span>
                   </span>
-                </span>
-                <span className="money text-muted-foreground">
-                  {formatMoney(p.amount, p.currency)}
-                </span>
-              </button>
-            </li>
-          ))}
+                  <span className="money shrink-0 font-semibold">
+                    {formatMoney(p.amount, p.currency)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
           {filteredTx.map((tx, i) => (
             <li
               key={tx.id || String(i)}
-              className="flex justify-between gap-3 px-4 py-3.5 text-sm"
+              className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
             >
-              <span>
-                {tx.type}
-                {tx.client ? ` · ${tx.client}` : ""} · {tx.status}
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="truncate font-medium">
+                  {txTypeLabel(tx.type)}
+                  {tx.client ? (
+                    <span className="font-normal text-muted-foreground">
+                      {" "}
+                      · {tx.client}
+                    </span>
+                  ) : null}
+                </span>
+                <span>
+                  <span className="status-pill" data-tone={txStatusTone(tx.status)}>
+                    {txStatusLabel(tx.status)}
+                  </span>
+                </span>
               </span>
-              <span className="money text-muted-foreground">
+              <span className="money shrink-0 font-semibold">
                 {tx.amount && tx.currency
                   ? formatMoney(tx.amount, tx.currency)
                   : "—"}
@@ -138,37 +173,56 @@ export function MovimientosClient({
             </li>
           ))}
           {filteredPayments.length === 0 && filteredTx.length === 0 ? (
-            <li className="px-4 py-8 text-sm text-muted-foreground">
-              Sin movimientos para este filtro.
+            <li className="px-4 py-10 text-center text-sm text-muted-foreground">
+              No hay movimientos con este filtro. Prueba con «Todos».
             </li>
           ) : null}
         </ul>
 
-        <aside className="surface-raise h-fit p-5 text-sm lg:sticky lg:top-6">
-          <h2 className="font-display text-base font-semibold tracking-tight">
+        <aside
+          aria-labelledby="recibo-title"
+          className="surface-raise p-5 text-sm lg:sticky lg:top-6"
+        >
+          <h2 id="recibo-title" className="section-title">
             Recibo explicado
           </h2>
           {selected ? (
-            <div className="mt-4 space-y-3 text-muted-foreground">
-              <p className="text-ink">
-                <strong>{selected.collaboratorName}</strong>
+            <>
+              <p className="mt-3 font-medium text-ink">
+                {selected.collaboratorName}
               </p>
-              <p className="money">
-                {formatMoney(selected.amount, selected.currency)} ·{" "}
-                {selected.addressType} {selected.address}
+              <p className="stat-value mt-1 text-2xl">
+                {formatMoney(selected.amount, selected.currency)}
               </p>
-              <p>Estado: {paymentStateLabel(selected.state)}</p>
-              {selected.ruleDecision ? (
-                <p>Regla: {selected.ruleDecision}</p>
-              ) : null}
-              <p className="leading-relaxed text-ink">
+              <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-t border-line pt-4">
+                <dt className="text-muted-foreground">Estado</dt>
+                <dd>
+                  <span
+                    className="status-pill"
+                    data-tone={paymentStateTone(selected.state)}
+                  >
+                    {paymentStateLabel(selected.state)}
+                  </span>
+                </dd>
+                <dt className="text-muted-foreground">Destino</dt>
+                <dd className="min-w-0 break-words">
+                  {selected.addressType} · {selected.address}
+                </dd>
+                {selected.ruleDecision ? (
+                  <>
+                    <dt className="text-muted-foreground">Tus reglas</dt>
+                    <dd>{ruleDecisionLabel(selected.ruleDecision)}</dd>
+                  </>
+                ) : null}
+              </dl>
+              <p className="mt-4 rounded-[10px] bg-bg px-3 py-2.5 leading-relaxed text-ink">
                 {selected.explanation ||
                   `Pagaste ${formatMoney(selected.amount, selected.currency)} a ${selected.collaboratorName}. Quedó registrado en tu historial.`}
               </p>
-            </div>
+            </>
           ) : (
-            <p className="mt-4 text-muted-foreground">
-              Elegí un pago del equipo para ver el recibo.
+            <p className="mt-3 text-muted-foreground">
+              Elegí un pago del equipo para ver su recibo explicado.
             </p>
           )}
         </aside>

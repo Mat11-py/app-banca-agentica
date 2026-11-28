@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { CircleExclamationPoint, Info } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { toUserFacingError } from "@/lib/belo/errors";
 import { beloRead } from "@/lib/belo/tools";
@@ -9,6 +10,11 @@ import {
   listIncomeTags,
 } from "@/lib/db/queries";
 import { ENVELOPE_LABELS, type Envelope } from "@/lib/engine/allocations";
+import {
+  txStatusLabel,
+  txStatusTone,
+  txTypeLabel,
+} from "@/lib/engine/payment-labels";
 import { syncIncomingDeposits } from "@/lib/engine/sync-income";
 import { add, formatMoney } from "@/lib/money";
 import { getSession } from "@/lib/session";
@@ -91,84 +97,92 @@ export default async function InicioPage() {
         </header>
 
         {connection.scopes_ok === false ? (
-          <div className="rounded-[14px] border border-warn/35 bg-warn-soft px-4 py-3.5 text-sm text-warn-ink">
-            Estás en modo lectura.{" "}
-            <Link
-              href="/configuracion/conexion"
-              className="font-medium underline underline-offset-2"
-            >
-              Reconectar para poder pagar
-            </Link>
+          <div className="notice" data-tone="warn">
+            <CircleExclamationPoint aria-hidden />
+            <p>
+              Estás en modo lectura: ves todo, pero no puedes pagar.{" "}
+              <Link
+                href="/configuracion/conexion"
+                className="font-medium underline"
+              >
+                Reconectar para poder pagar
+              </Link>
+            </p>
           </div>
         ) : null}
 
         {lastIncome?.amount ? (
-          <div className="rounded-[14px] border border-primary-line bg-primary-tint px-4 py-3.5 text-sm text-primary-ink">
-            Llegó{" "}
-            <span className="money font-medium">
-              {formatMoney(
-                String(lastIncome.amount),
-                lastIncome.currency || "USD",
-              )}
-            </span>
-            {lastIncome.client_name ? ` de ${lastIncome.client_name}` : ""}. Se
-            separó en sobres según tus reglas.
+          <div className="notice">
+            <Info aria-hidden />
+            <p>
+              Llegó{" "}
+              <span className="money font-semibold">
+                {formatMoney(
+                  String(lastIncome.amount),
+                  lastIncome.currency || "USD",
+                )}
+              </span>
+              {lastIncome.client_name ? ` de ${lastIncome.client_name}` : ""}.
+              Se separó en sobres según tus reglas.
+            </p>
           </div>
         ) : null}
 
         {loadError ? (
-          <div className="surface px-4 py-4 text-sm">
-            <p className="text-ink">{loadError.message}</p>
-            <p className="mt-1 text-muted-foreground">{loadError.nextAction}</p>
-            <p className="mt-2 text-xs text-muted-foreground">
-              No se movió dinero.
-            </p>
+          <div className="notice" data-tone="danger" role="alert">
+            <CircleExclamationPoint aria-hidden />
+            <div>
+              <p className="font-medium">No se movió dinero.</p>
+              <p className="mt-0.5">{loadError.message}</p>
+              <p className="mt-0.5">{loadError.nextAction}</p>
+            </div>
           </div>
         ) : (
           <section className="surface-raise p-5 sm:p-6">
-            <h2 className="text-sm font-medium text-muted-foreground">
-              Caja total
-            </h2>
-            <ul className="mt-5 flex flex-col gap-4">
-              {balances.length === 0 ? (
-                <li className="text-sm text-muted-foreground">
-                  No hay saldos para mostrar.
-                </li>
-              ) : (
-                balances.map((b) => (
+            <h2 className="label-muted">Caja total</h2>
+            {balances.length === 0 ? (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Todavía no hay saldos en tu cuenta de Belo.
+              </p>
+            ) : (
+              <ul className="mt-4 flex flex-col">
+                {balances.map((b, i) => (
                   <li
                     key={b.currency}
-                    className="flex items-baseline justify-between gap-4 border-b border-line pb-3 last:border-0 last:pb-0"
+                    className="flex items-baseline justify-between gap-4 border-b border-line py-3 first:pt-0 last:border-0 last:pb-0"
                   >
-                    <span className="text-sm text-muted-foreground">
+                    <span className="text-sm font-medium text-muted-foreground">
                       {b.currency}
                     </span>
-                    <span className="money font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                    <span
+                      className={[
+                        "stat-value",
+                        i === 0 ? "text-3xl" : "text-xl",
+                      ].join(" ")}
+                    >
                       {formatMoney(b.amount, b.currency)}
                     </span>
                   </li>
-                ))
-              )}
-            </ul>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 
-        <section>
-          <div className="mb-3 flex items-end justify-between gap-3">
-            <h2 className="text-sm font-medium text-muted-foreground">
+        <section aria-labelledby="sobres-title">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <h2 id="sobres-title" className="section-title">
               Sobres
             </h2>
             <p className="text-xs text-muted-foreground">
-              Lógicos · no mueven plata
+              Separación lógica: no mueve plata entre cuentas
             </p>
           </div>
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <ul className="stat-grid grid-cols-2 lg:grid-cols-4">
             {(Object.keys(ENVELOPE_LABELS) as Envelope[]).map((key) => (
-              <li key={key} className="surface px-4 py-4">
-                <p className="text-xs font-medium uppercase tracking-[0.04em] text-muted-foreground">
-                  {ENVELOPE_LABELS[key]}
-                </p>
-                <p className="money mt-2 font-display text-xl font-semibold tracking-tight">
+              <li key={key}>
+                <p className="label-muted">{ENVELOPE_LABELS[key]}</p>
+                <p className="stat-value mt-1.5 text-xl">
                   {formatMoney(
                     envelopeTotals[key].amount,
                     envelopeTotals[key].currency,
@@ -179,49 +193,49 @@ export default async function InicioPage() {
           </ul>
         </section>
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="surface-quiet p-5">
-            <h2 className="text-sm font-medium text-muted-foreground">
-              Cobros del mes
-            </h2>
-            <ul className="mt-4 flex flex-col gap-0 text-sm">
-              {incomeTags.length === 0 ? (
-                <li className="text-muted-foreground">
-                  Todavía no hay cobros etiquetados.
-                </li>
-              ) : (
-                incomeTags.slice(0, 8).map((tag) => (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="surface p-5">
+            <h2 className="section-title">Cobros del mes</h2>
+            {incomeTags.length === 0 ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Cuando entre un cobro lo vas a ver aquí, con su cliente.
+              </p>
+            ) : (
+              <ul className="mt-3 flex flex-col text-sm">
+                {incomeTags.slice(0, 8).map((tag) => (
                   <li
                     key={String(tag.transaction_id)}
                     className="flex justify-between gap-3 border-b border-line py-2.5 last:border-0"
                   >
-                    <span>{tag.client_name || "Sin cliente"}</span>
-                    <span className="money text-muted-foreground">
+                    <span className="truncate">
+                      {tag.client_name || "Sin cliente"}
+                    </span>
+                    <span className="money font-medium">
                       {formatMoney(String(tag.amount), String(tag.currency))}
                     </span>
                   </li>
-                ))
-              )}
-            </ul>
+                ))}
+              </ul>
+            )}
           </section>
 
-          <section className="surface-quiet p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-medium text-muted-foreground">
-                Movimientos recientes
-              </h2>
+          <section className="surface p-5">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="section-title">Movimientos recientes</h2>
               <Link
                 href="/movimientos"
-                className="text-sm text-primary-ink underline-offset-2 hover:underline"
+                className="text-sm font-medium text-primary-ink hover:underline"
               >
                 Ver todos
               </Link>
             </div>
-            <ul className="mt-4 flex flex-col text-sm">
-              {transactions.length === 0 ? (
-                <li className="text-muted-foreground">Sin movimientos aún.</li>
-              ) : (
-                transactions.slice(0, 6).map((tx, i) => {
+            {transactions.length === 0 ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Todavía no hay movimientos en tu cuenta.
+              </p>
+            ) : (
+              <ul className="mt-3 flex flex-col text-sm">
+                {transactions.slice(0, 6).map((tx, i) => {
                   const row = tx as {
                     id?: string;
                     type?: string;
@@ -232,21 +246,27 @@ export default async function InicioPage() {
                   return (
                     <li
                       key={row.id ?? String(i)}
-                      className="flex justify-between gap-3 border-b border-line py-2.5 last:border-0"
+                      className="flex items-center justify-between gap-3 border-b border-line py-2.5 last:border-0"
                     >
-                      <span>
-                        {row.type ?? "movimiento"} · {row.status ?? "—"}
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <span>{txTypeLabel(row.type)}</span>
+                        <span
+                          className="status-pill"
+                          data-tone={txStatusTone(row.status)}
+                        >
+                          {txStatusLabel(row.status)}
+                        </span>
                       </span>
-                      <span className="money text-muted-foreground">
+                      <span className="money shrink-0 font-medium">
                         {row.amount && row.currency
                           ? formatMoney(row.amount, row.currency)
                           : "—"}
                       </span>
                     </li>
                   );
-                })
-              )}
-            </ul>
+                })}
+              </ul>
+            )}
           </section>
         </div>
       </div>

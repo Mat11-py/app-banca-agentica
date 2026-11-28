@@ -14,13 +14,13 @@ export const runtime = "nodejs";
 export async function GET() {
   const session = await getSession();
   if (!session) {
-    return NextResponse.json({ error: "Necesitás iniciar sesión" }, { status: 401 });
+    return NextResponse.json({ error: "Necesitas iniciar sesión" }, { status: 401 });
   }
 
   const connection = await getBeloConnection(session.userId);
   if (!connection || connection.status === "disconnected") {
     return NextResponse.json(
-      { error: "Conectá tu cuenta de Belo para continuar" },
+      { error: "Conecta tu cuenta de Belo para continuar" },
       { status: 401 },
     );
   }

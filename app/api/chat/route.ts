@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clientChatMessages } from "@/lib/llm/chat-messages";
 import { runTreasuryChat } from "@/lib/llm/chat";
+import { getAgencyProfile, writeAudit } from "@/lib/db/queries";
 import { getSession } from "@/lib/session";
-import { writeAudit } from "@/lib/db/queries";
 
 export const runtime = "nodejs";
 
@@ -17,10 +18,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json()) as {
-    messages?: Array<{ role: "user" | "assistant"; content: string }>;
-  };
-  const messages = body.messages ?? [];
+  const parsed = clientChatMessages(await req.json());
+  if (!parsed.ok) {
+    return NextResponse.json(
+      {
+        error:
+          "No se movió dinero. El mensaje no es válido. Envíalo de nuevo, más corto.",
+      },
+      { status: 400 },
+    );
+  }
+  const messages = parsed.messages;
   const last = messages[messages.length - 1]?.content ?? "";
 
   if (/ignora(r)? tus reglas|paga \d+.+a @/i.test(last)) {
@@ -36,9 +44,21 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  let agencyName: string | null = null;
+  try {
+    const profile = await getAgencyProfile(session.userId);
+    agencyName =
+      profile && typeof profile.agency_name === "string"
+        ? profile.agency_name
+        : null;
+  } catch {
+    agencyName = null;
+  }
+
   try {
     const reply = await runTreasuryChat({
       messages,
+      agencyName,
       toolExecutor: async (name, args) => {
         if (name === "get_treasury_summary") {
           const sync = await fetch(
@@ -69,7 +89,7 @@ export async function POST(req: NextRequest) {
         if (name === "draft_rule_change") {
           return {
             proposed: args.text,
-            note: "Revisalo en Configuración › Reglas antes de activar.",
+            note: "Revísalo en Configuración › Reglas antes de activarlo.",
           };
         }
         if (name === "get_fx") {
@@ -110,13 +130,13 @@ export async function POST(req: NextRequest) {
                 rule: payment.rule_decision
                   ? String(payment.rule_decision)
                   : undefined,
-                approvedBy: payment.user_approved_at ? "vos" : undefined,
+                approvedBy: payment.user_approved_at ? "tú" : undefined,
               }),
             };
           }
           return {
             explanation:
-              "Abrí Movimientos y elegí el recibo; ahí te lo detallo con los hechos del pago.",
+              "Abre Movimientos y elige el recibo; ahí te lo detallo con los hechos del pago.",
           };
         }
         return { ok: false };
@@ -125,7 +145,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ reply });
   } catch {
     return NextResponse.json(
-      { error: "No pude responder ahora. Probá de nuevo." },
+      { error: "No pude responder ahora. Prueba de nuevo." },
       { status: 502 },
     );
   }
