@@ -1,0 +1,19 @@
+---
+description: Reglas de seguridad para todo el proyecto (dinero real con el MCP de Belo)
+alwaysApply: true
+---
+
+# Reglas de seguridad (siempre activas)
+
+- Lee `INSTRUCCIONES_CURSOR.md` antes de cambiar código. Si algo de ese documento choca con lo que devuelve el MCP de Belo, manda el MCP: documenta la diferencia en `BITACORA.md`.
+- Este proyecto mueve **dinero real** a través del MCP de Belo.
+- **Nunca llames** desde tu agente a las tools `belo_preview_*`, `belo_confirm_*` ni a las de tarjetas. Solo puedes leer sus definiciones. Las tools de lectura solo se usan para depurar.
+- En el producto, las tools que mueven dinero se invocan **solo** desde `lib/engine/executor.ts`, y solo después de que el motor de reglas aprueba y el humano aprueba esa cotización concreta.
+- El LLM (Groq) nunca recibe ni llama tools de Belo. Solo usa tools propias de la app que leen o preparan, nunca ejecutan.
+- Los montos son **strings decimales** y se operan con `decimal.js`. Prohibido usar `Number` o `parseFloat` con dinero.
+- Después de un confirm, el estado real se lee con `belo_get_transaction`. Nunca se reintenta un confirm a ciegas.
+- No se pasa Idempotency-Key a Belo.
+- Nunca pongas secretos, tokens o API keys en el código, los logs, los prompts ni los commits. Solo variables de entorno.
+- Al usuario nunca se le muestran códigos de error, nombres de tools ni endpoints. Mensajes en 3 partes: si se movió dinero, la causa y qué hacer.
+- El nombre del producto sale de `BRAND.name` y el logo de `<LogoSlot />`. No los escribas fijos en el código.
+- No uses la marca ni el logo de Belo como marca del producto.

@@ -1,0 +1,477 @@
+{
+  "source": "user-belo MCP (Cursor GetDynamicTools)",
+  "capturedAt": "2026-11-28T19:57:58.621Z",
+  "note": "Definitions only — no tools were executed. mcp_auth excluded (Cursor auth helper, not a Belo tool).",
+  "count": 18,
+  "tools": [
+    {
+      "name": "belo_accept_pix_payout_terms",
+      "description": "Nothing runs on this call: it answers with a belo link where the person reviews this change and approves or rejects it, and with the `requestId` of this request. Hand them the link in one short, natural sentence without explaining how this works, never open it yourself, and right away call this tool again with the same arguments, that requestId and waitForApproval: true, without waiting for them to reply: that call waits for their decision and returns the outcome. If it is still pending, call it again the same way without telling the person. A call without that requestId, or with another one, is a NEW request with a new link. Records that the account accepted belo’s pix withdrawal terms of service — required once before belo_find_pix_recipient or belo_preview_pix_payout work. This is a legal acceptance by the human, not a setting you toggle: call it only after they explicitly said yes to the terms, never to unblock a failing call on your own. Moves no funds, and accepting again changes nothing. Requires the `pix:write` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "acceptedTerms": {
+            "type": "boolean",
+            "const": true,
+            "description": "The human accepted belo’s pix payout terms for their organization. Only from an explicit yes after you told them what they are accepting — never on their behalf or from a \"go ahead\"."
+          },
+          "requestId": {
+            "description": "Pass back the requestId a previous call of this tool returned, to wait for or read the outcome of that same request; omit it for a new request.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+          },
+          "waitForApproval": {
+            "description": "After showing the person the approval link, call this tool again with the same arguments, the requestId it returned and waitForApproval: true. It waits for the person’s decision in belo and returns the outcome; if it says the approval is still pending, call it again the same way.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "acceptedTerms"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_confirm_pix_payout",
+      "description": "Nothing runs on this call: belo asks the person to approve it. On their own account it answers `awaiting_approval` with `approvalExpiresAt`: they approve or reject it in the belo app, where they get a notification. Tell them so in one short, natural sentence, do not call this tool again and poll belo_get_transaction: it says `awaiting_approval` until they decide, then `pending` and `success` or `failed`; a `failed` with `approval.status` `rejected` or `expired` ran nothing. Otherwise it answers with a belo link where the person reviews the exact operation, with a fresh price, and confirms or rejects it. Hand them the link in one short, natural sentence without explaining how this works, never open it yourself, and right away call this tool again with the same transactionId and waitForApproval: true, without waiting for them to reply: that call waits for their decision and returns the outcome. If it is still pending, call it again the same way without telling the person. Report the outcome as is: belo re-quotes on that page, so the earlier preview and its expiry no longer apply. On a client that can show a prompt, this server asks the human to confirm this call itself and does not run it without a yes; a refusal comes back as an error with nothing sent, which is an answer, not something to retry. SENDS the pix withdrawal. Irreversible — a pix payment cannot be recalled. Only call this after belo_preview_pix_payout and after the human has explicitly approved that exact recipient, amount, fee and the balances it is debited from. Never call it to explore or verify something. Settlement is asynchronous: once it runs the response is `pending`, so poll belo_get_transaction for the terminal status. If the call times out, do NOT blind-retry — read belo_get_transaction first. Repeating this call is safe (its idempotency key is derived from the transaction id) but replays the original response, so it will not show you the current state. Requires the `pix:write` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The `id` returned by belo_preview_pix_payout. Fails once the quote expires."
+          },
+          "waitForApproval": {
+            "description": "After showing the person the approval link, call this tool again with the same transactionId and waitForApproval: true. It waits for the person’s decision in belo and returns the outcome; if it says the approval is still pending, call it again the same way.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_confirm_swap",
+      "description": "Nothing runs on this call: belo asks the person to approve it. On their own account it answers `awaiting_approval` with `approvalExpiresAt`: they approve or reject it in the belo app, where they get a notification. Tell them so in one short, natural sentence, do not call this tool again and poll belo_get_transaction: it says `awaiting_approval` until they decide, then `pending` and `success` or `failed`; a `failed` with `approval.status` `rejected` or `expired` ran nothing. Otherwise it answers with a belo link where the person reviews the exact operation, with a fresh price, and confirms or rejects it. Hand them the link in one short, natural sentence without explaining how this works, never open it yourself, and right away call this tool again with the same transactionId and waitForApproval: true, without waiting for them to reply: that call waits for their decision and returns the outcome. If it is still pending, call it again the same way without telling the person. Report the outcome as is: belo re-quotes on that page, so the earlier preview and its expiry no longer apply. On a client that can show a prompt, this server asks the human to confirm this call itself and does not run it without a yes; a refusal comes back as an error with nothing sent, which is an answer, not something to retry. EXECUTES the previewed conversion against the account’s real balance. Irreversible: there is no un-swap. Only call this after belo_preview_swap and after the user has explicitly approved that exact quote — never to \"check\" anything. Settlement is asynchronous: once it runs the response is `pending`, so poll belo_get_transaction for the terminal status. If the call times out, do NOT blind-retry — read belo_get_transaction first. Repeating this call is safe (its idempotency key is derived from the transaction id) but replays the original response, so it will not show you the current state. Requires the `swaps:execute` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The `id` returned by belo_preview_swap. Fails once the quote expires."
+          },
+          "waitForApproval": {
+            "description": "After showing the person the approval link, call this tool again with the same transactionId and waitForApproval: true. It waits for the person’s decision in belo and returns the outcome; if it says the approval is still pending, call it again the same way.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_confirm_transfer",
+      "description": "Nothing runs on this call: belo asks the person to approve it. On their own account it answers `awaiting_approval` with `approvalExpiresAt`: they approve or reject it in the belo app, where they get a notification. Tell them so in one short, natural sentence, do not call this tool again and poll belo_get_transaction: it says `awaiting_approval` until they decide, then `pending` and `success` or `failed`; a `failed` with `approval.status` `rejected` or `expired` ran nothing. Otherwise it answers with a belo link where the person reviews the exact operation, with a fresh price, and confirms or rejects it. Hand them the link in one short, natural sentence without explaining how this works, never open it yourself, and right away call this tool again with the same transactionId and waitForApproval: true, without waiting for them to reply: that call waits for their decision and returns the outcome. If it is still pending, call it again the same way without telling the person. Report the outcome as is: belo re-quotes on that page, so the earlier preview and its expiry no longer apply. On a client that can show a prompt, this server asks the human to confirm this call itself and does not run it without a yes; a refusal comes back as an error with nothing sent, which is an answer, not something to retry. SENDS the funds. Irreversible — an on-chain or bank payout cannot be recalled. Only call this after belo_preview_transfer and after the user has explicitly approved that exact destination, amount, fee and the balances it is debited from. Never call it to explore or verify something. Settlement is asynchronous: once it runs the response is `pending`, so poll belo_get_transaction for the terminal status. If the call times out, do NOT blind-retry — read belo_get_transaction first. Repeating this call is safe (its idempotency key is derived from the transaction id) but replays the original response, so it will not show you the current state. Requires the `transfers:initiate` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The `id` returned by belo_preview_transfer. Fails once the quote expires."
+          },
+          "waitForApproval": {
+            "description": "After showing the person the approval link, call this tool again with the same transactionId and waitForApproval: true. It waits for the person’s decision in belo and returns the outcome; if it says the approval is still pending, call it again the same way.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_find_pix_recipient",
+      "description": "Looks a pix key up in Brazil’s pix directory and returns who owns it — the `name` to show the human before they approve a pix withdrawal. Each lookup spends a per-account directory quota: call it once per key, never to check a key’s format and never in a loop over variants. An empty `data` means the directory knows no such key — ask the human for the right one. Requires the `pix:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pix key: CPF, CNPJ, email, phone, random key (EVP) or an EMV \"copia e cola\" QR code."
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_get_balances",
+      "description": "Available balance per currency for the account. Amounts are decimal strings — never parse them as floats. A currency that pays interest also carries `yield`: `rate` is the annual rate as a percentage string, and `extraYield`/`totalYield` show up only while a campaign boost applies (the boost is paid as separate reward transactions). No `yield` means the currency pays none — which is not the same as 0%. Every currency also carries `earned`, what it has already accrued as decimal strings: `total` is lifetime, `today` counts from midnight and `month` from the 1st, both cut by the server timezone rather than the caller’s. `earned` is always there — zeroed, not omitted. Start here before any transfer or swap to know what is actually spendable. Requires the `account:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "belo_get_contact",
+      "description": "One contact of the address book with all its accounts and addresses. For an `INTERNATIONAL_ACCOUNT`, `fields` carries the beneficiary data with a readable `label`. Read the id from belo_list_contacts. Requires the `contacts:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "contactId": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$",
+            "description": "Contact id as belo_list_contacts returns it in the `id` field."
+          }
+        },
+        "required": [
+          "contactId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_get_deposit_addresses",
+      "description": "Addresses to fund the account, one per currency and network. These are stable — reuse them rather than asking for a new one per deposit. Requires the `deposits:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "description": "Filter to a single currency code, e.g. \"USDT\". Omit to return every address.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_get_pix_payout_price",
+      "description": "The current price of the pair a pix withdrawal settles on (e.g. `USDT/BRL`), optionally for a given `brlAmount`. Informative only: it reserves nothing, and the amount and fee the human approves come from belo_preview_pix_payout. Requires the `pix:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "brlAmount": {
+            "description": "Amount in BRL to price, e.g. \"500.00\". Defaults to belo’s reference amount.",
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_get_transaction",
+      "description": "One transaction by id, including its terminal status. This is the tool to poll after a confirm: settlement is asynchronous, so a confirmed transfer or swap starts as `pending` and only later becomes `success` or `failed` — each read returns the latest status. One the person still has to approve in the belo app reads `awaiting_approval`; `approval` (null when it never waited for the app) says how that ended: `awaiting`, `approved` (it then runs as any other), `rejected` by the person or `expired` without an answer — those two are `failed` and ran nothing. `metadata` and `receipt` read as in belo_list_transactions. Requires the `transactions:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Transaction id (UUID) returned by a preview/confirm."
+          }
+        },
+        "required": [
+          "transactionId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_get_transfer_networks",
+      "description": "The networks one currency can be sent over, each with its `minAmount`, `maxAmount` and `fee` as decimal strings. Call it BEFORE belo_preview_transfer for any on-chain or belo→belo send: pick an `addressType` from this list whose `available` is true and an amount between its `minAmount` and `maxAmount`, instead of discovering a missing network or a minimum through a failed preview. A network not listed cannot be used for that currency; when the destination’s network is not here or the amount is under its minimum, tell the human before quoting. BELOTAG (belo→belo) is always listed; on-chain networks only when sending on-chain is enabled for the account. Moves nothing. Requires the `transfers:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Currency to send, e.g. \"USDT\" or \"BTC\". Argentine pesos are \"ARGt\"."
+          }
+        },
+        "required": [
+          "currency"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_get_vault",
+      "description": "One vault with what it has already earned: `earned` holds `total` (lifetime), `today`, `yesterday`, `week`, `month` and `year` as decimal strings in the vault currency — zeroed, not omitted, when nothing accrued. Read the id from belo_list_vaults. Requires the `vaults:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vaultId": {
+            "type": "string",
+            "pattern": "^[1-9]\\d{0,18}$",
+            "description": "Vault id as belo_list_vaults returns it in the `id` field, e.g. \"1295\"."
+          }
+        },
+        "required": [
+          "vaultId"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_list_contacts",
+      "description": "The account’s address book — the people and accounts saved or paid before. Own accounts come first (`tier: self`), then favorites, then the most recent transfers; at most 30 contacts, so use `search` (name or nickname) to find anyone else. Each address carries `addressType` in the transfer vocabulary: when belo_preview_transfer accepts that type, pass `address` and `addressType` to it as they are; a `PIX` address is paid with belo_preview_pix_payout instead; other types (`CBU_USD`, `BREB`, `INTERNATIONAL_ACCOUNT`, ...) cannot be paid through this server. A contact is what the human saved, not a verified destination: when a name matches more than one contact or account, ask which one. Contact ids come from here. Requires the `contacts:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "addressType": {
+            "description": "Only contacts with at least one address of this type, e.g. CBU or PIX.",
+            "type": "string",
+            "enum": [
+              "BELOTAG",
+              "CBU",
+              "CVU",
+              "ALIAS",
+              "CBU_USD",
+              "ALIAS_USD",
+              "BANK_ACCOUNT",
+              "PIX",
+              "BREB",
+              "ACH",
+              "SEPA",
+              "INTERNATIONAL_ACCOUNT",
+              "BITCOIN",
+              "BITCOIN_P2PKH",
+              "BITCOIN_P2SH",
+              "BITCOIN_BECH32",
+              "BITCOIN_LIGHTNING",
+              "ETHEREUM",
+              "ETHEREUM_ENS",
+              "TRON",
+              "POLYGON",
+              "OPTIMISM",
+              "ARBITRUM_ONE",
+              "BSC",
+              "STELLAR",
+              "SOLANA",
+              "BASE",
+              "AVALANCHE",
+              "PLASMA"
+            ]
+          },
+          "search": {
+            "description": "Part of the contact name or nickname, e.g. \"santi\".",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_list_transactions",
+      "description": "The account’s full movement history as the ledger reports it, newest first: what was done through this API, what was done from the belo app and what was received (deposits, incoming transfers). Quotes that were never confirmed are not here. Narrow with `from`/`to` (ISO-8601) and `currency` before paging a long history, and page with `page`/`limit` (up to 100): `pagination.total` is the count for the filters, `pagination.nextPage` is null on the last page. Statuses are fresh from the ledger. `metadata` says what a movement was made with: `address`/`addressType` for a transfer or pix withdrawal, `pairCode`/`type` for a swap, `transactionHash` for an on-chain one. `receipt` is what the belo app receipt shows for the movement: who sent it or who got it (`counterparty`: name, bank, belotag, and the CVU/CBU/alias, pix key or address when the receipt shows one), what left each balance (`debits`), the amount before charges (`netAmount`), fee and taxes, the conversion applied (pair, price and both amounts), network, hash and explorer link of an on-chain movement, and the bank reference. Anything that does not apply is null; `receipt` itself is null when belo could not read it. Its currencies are the codes the app receipt prints (ARGt, BRAt and other tokens by their own code, a peso tax as ARS, a pix amount as BRL): report them, never reuse them as the currency of a new operation. Describe it to the human in product terms (who, how much, at what price, which network), never as raw fields; ARGt reads as ARS. Amounts are decimal strings. Requires the `transactions:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "description": "1-indexed page number. Defaults to 1.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "Page size, 1-100. Defaults to 20.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "type": {
+            "description": "Filter by transaction type.",
+            "type": "string",
+            "enum": [
+              "deposit",
+              "withdrawal",
+              "swap",
+              "transfer",
+              "pix_payout"
+            ]
+          },
+          "from": {
+            "description": "Only movements created at or after this instant (ISO-8601).",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "to": {
+            "description": "Only movements created at or before this instant (ISO-8601).",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "currency": {
+            "description": "Only movements in this currency (public code, e.g. USDT).",
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_list_vaults",
+      "description": "Every savings vault of the account — not paginated —, optionally only those in one `currencyCode`: the name and goal it was given (`details`), its `balance` and whether it is earning yield. `rate` is the annual rate as a percentage string (`\"35.00%\"`), the same format as `yield.rate` in belo_get_balances; `\"0.00%\"` with `isYieldActive: false` means the currency pays no yield. Read-only: this server cannot move money into or out of a vault. Amounts are decimal strings. Vault ids come from here. Requires the `vaults:read` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "currencyCode": {
+            "description": "Only vaults in this currency, as belo_list_vaults reports it, e.g. \"ARS\".",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_preview_pix_payout",
+      "description": "Quotes paying BRL to a pix key — the only way to pay pix through this server. Returns a transaction `id`, `brlAmount` (the BRL the pix pays), `recipientName` (the owner of the key), the `amount` in the currency the payout settles from (USDT or BRAt), the `fee`, `exchangeRate`, an `expiresAt` and `debits`. The payout is never paid out of a BRL balance: `debits` says which of the account’s balances pay (e.g. ARGt) and how much comes out of each — several entries when it is split. Nothing leaves the account yet: this is the safe step. Before asking for approval, present it as the belo app does, in this order: \"Vas a pagar\" with `brlAmount`; `recipientName` and the pix key; then \"Descontaremos de tu balance\" with \"Monto\" — one line per entry of `debits`, what actually leaves each balance; never present `amount` (the settlement currency) as what is paid —, \"Comisión\" (`fee`, when above zero) and \"Tipo de cambio\" as `1 base ≈ rate quote` (when `exchangeRate` is not null), and when the quote expires. If `debits` is empty, say that the paying balance is unknown. The amount requested is always BRL; there is no currency to choose. A QR that carries its own amount is only quoted for that same amount. An unknown or expired key fails here rather than at confirm. Requires the `pix:write` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Pix key: CPF, CNPJ, email, phone, random key (EVP) or an EMV \"copia e cola\" QR code."
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "description": "Amount in BRL, e.g. \"100.00\". For an EMV QR code that carries its own amount, pass that amount."
+          }
+        },
+        "required": [
+          "address",
+          "amount"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_preview_swap",
+      "description": "Quotes a fiat↔crypto or crypto↔crypto conversion and returns a transaction `id`, the `price`, both leg amounts and an `expiresAt`. Nothing is converted yet and no funds move — this is the safe step to show a user. The quote expires, so confirm promptly or re-preview. Requires the `swaps:execute` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pairCode": {
+            "type": "string",
+            "pattern": "^[^/]+\\/[^/]+$",
+            "description": "Trading pair, e.g. \"USDT/ARGt\". Argentine pesos are ARGt."
+          },
+          "quoteAmount": {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "description": "Amount denominated in quoteCurrency, e.g. \"100.00\"."
+          },
+          "quoteCurrency": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Currency the amount is denominated in, e.g. \"USDT\"."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "description": "BUY or SELL, relative to the pair's base currency."
+          }
+        },
+        "required": [
+          "pairCode",
+          "quoteAmount",
+          "quoteCurrency",
+          "type"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    },
+    {
+      "name": "belo_preview_transfer",
+      "description": "Quotes sending funds out — on-chain crypto, an Argentine peso cash-out to a CVU/CBU/alias (in ARGt) or an instant internal belo→belo transfer. A pix key is NOT paid here: use belo_preview_pix_payout. Before an on-chain or belo→belo send, read belo_get_transfer_networks for the currency and use a listed `addressType` and an amount at or above its `minAmount`. Returns a transaction `id`, the `amount` the destination receives (before fee), the `fee`, `exchangeRate`, an `expiresAt` and `debits`: which of the account’s balances pay and how much comes out of each, fee included (several entries when it is split). Nothing leaves the account yet: this is the safe step. Before asking for approval, present it as the belo app does, in this order: \"Vas a transferir\" with `amount` and the currency sent (ARGt reads as ARS); the recipient and destination; then \"Descontaremos de tu balance\" with \"Monto\" — one line per entry of `debits`, since it can differ from the currency sent —, \"Comisión\" (`fee`, when above zero; always for an on-chain send) and \"Tipo de cambio\" as `1 base ≈ rate quote` (only when `exchangeRate` is not null), and when the quote expires. If `debits` is empty, say that the paying balance is unknown. The destination is validated here, so an invalid address fails now rather than at confirm. Requires the `transfers:initiate` permission.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Destination address, belotag, email, CVU/CBU/alias or QR payload for the rail."
+          },
+          "addressType": {
+            "type": "string",
+            "enum": [
+              "BITCOIN",
+              "BITCOIN_LIGHTNING",
+              "ETHEREUM",
+              "TRON",
+              "POLYGON",
+              "OPTIMISM",
+              "ARBITRUM_ONE",
+              "BSC",
+              "SOLANA",
+              "PLASMA",
+              "BASE",
+              "STELLAR",
+              "AVALANCHE",
+              "CVU",
+              "CBU",
+              "ALIAS",
+              "QR",
+              "BELOTAG",
+              "EMAIL",
+              "USER",
+              "DEPAY_QR"
+            ],
+            "description": "The rail the address belongs to. On-chain: BITCOIN, ETHEREUM, TRON, POLYGON, BASE, ARBITRUM_ONE, BSC, SOLANA, OPTIMISM, PLASMA, STELLAR, AVALANCHE, BITCOIN_LIGHTNING. Argentine peso cash-out, in ARGt: CVU, CBU, ALIAS, QR. Internal belo→belo (0 fee, instant): BELOTAG, EMAIL, USER, DEPAY_QR."
+          },
+          "quoteAmount": {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "description": "Amount denominated in quoteCurrency, e.g. \"100.00\"."
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Currency being sent, e.g. \"USDT\". Argentine pesos are \"ARGt\"."
+          },
+          "quoteCurrency": {
+            "description": "Currency the amount is denominated in. Defaults to `currency`.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "address",
+          "addressType",
+          "quoteAmount",
+          "currency"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      }
+    }
+  ]
+}
