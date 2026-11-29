@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (result === "AUTHORIZED") {
-      return NextResponse.redirect(new URL("/inicio", base));
+      return NextResponse.redirect(new URL("/caja", base));
     }
 
     return NextResponse.redirect(`${base}/?error=belo_login`);

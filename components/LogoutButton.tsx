@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function LogoutButton() {
+export function LogoutButton({ label = "Salir" }: { label?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -27,9 +27,9 @@ export function LogoutButton() {
       onClick={onClick}
       disabled={pending}
       aria-busy={pending}
-      className="btn-secondary"
+      className="link-quiet disabled:opacity-50"
     >
-      {pending ? "Desconectando…" : "Desconectar"}
+      {pending ? "Saliendo…" : label}
     </button>
   );
 }

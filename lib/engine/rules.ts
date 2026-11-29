@@ -1,4 +1,5 @@
-import { d } from "@/lib/money";
+import { d, formatMoney } from "@/lib/money";
+import { SENT_STATES, type PaymentState } from "./payments";
 import type { Rules } from "./rules.schema";
 
 export type RuleDecision = "ALLOW" | "NEEDS_EXCEPTION" | "BLOCK";
@@ -10,6 +11,10 @@ export type PaymentCandidate = {
   addressType: string;
   kind: "payroll" | "outside";
   collaboratorId?: string | null;
+  /** Origen del pago: corrida de nómina o propuesta del agente. */
+  origin?: "payroll" | "adhoc";
+  /** Id del pago evaluado, para no compararlo consigo mismo. */
+  paymentId?: string | null;
 };
 
 export type CollaboratorCtx = {
@@ -32,17 +37,31 @@ export type NetworkCtx = {
 };
 
 export type PeriodPaymentCtx = {
+  id?: string;
   collaboratorId: string;
   state: string;
+  origin?: "payroll" | "adhoc";
+  amount?: string;
+  currency?: string;
 };
 
 export type EvaluateContext = {
   collaborator: CollaboratorCtx | null;
-  balances: BalanceCtx[];
-  networks: NetworkCtx[];
+  /** `null` = no se pudo leer el saldo: se bloquea (nunca se asume). */
+  balances: BalanceCtx[] | null;
+  /** `null` = no se pudieron leer las redes de Belo: se bloquea. */
+  networks: NetworkCtx[] | null;
   periodPayments: PeriodPaymentCtx[];
-  /** Suma de egresos del mes en la moneda del pago (strings decimales). */
-  monthlyOutflowSoFar?: string;
+  /**
+   * Dinero del mes ya comprometido en la moneda del tope: pagos reservados,
+   * aprobados, enviados, pendientes o exitosos. `null`/ausente con tope activo = bloqueo.
+   */
+  monthlyOutflowSoFar?: string | null;
+  /**
+   * Saldo - reservas - compromisos - pagos ya reservados. `undefined` = sin
+   * control (solo pruebas unitarias). `null` = no se pudo calcular: se bloquea.
+   */
+  availableToDistribute?: string | null;
 };
 
 export type EvaluateResult = {
@@ -61,132 +80,190 @@ function mergeDecision(
   return "ALLOW";
 }
 
+export const ALLOW_REASON = "Cumple tus reglas y está dentro del presupuesto.";
+
+function isDec(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^\d+(\.\d+)?$/.test(value);
+}
+
 export function evaluatePayment(
   payment: PaymentCandidate,
   rules: Rules,
   ctx: EvaluateContext,
 ): EvaluateResult {
-  const reasons: string[] = [];
+  const blocks: string[] = [];
+  const permissions: string[] = [];
+  const notes: string[] = [];
   let decision: RuleDecision = "ALLOW";
+  const block = (reason: string) => {
+    blocks.push(reason);
+    decision = mergeDecision(decision, "BLOCK");
+  };
+  const needsPermission = (reason: string) => {
+    permissions.push(reason);
+    decision = mergeDecision(decision, "NEEDS_EXCEPTION");
+  };
+  // Primero lo que decide: bloqueos, luego permisos, luego notas.
+  const finish = (): EvaluateResult => ({
+    decision,
+    reasons:
+      decision === "ALLOW"
+        ? [ALLOW_REASON, ...notes]
+        : [...blocks, ...permissions, ...notes],
+  });
+
+  if (!isDec(payment.amount) || d(payment.amount).lte(0)) {
+    block("El importe no es válido.");
+    return finish();
+  }
+  const amount = d(payment.amount);
 
   // 1. Destino registrado
   if (rules.destinations.onlyRegisteredCollaborators) {
     if (!ctx.collaborator || !ctx.collaborator.active) {
-      reasons.push("El destino no es parte de tu equipo registrado.");
-      decision = mergeDecision(decision, "BLOCK");
+      block("El destinatario no está en tu equipo registrado.");
     }
   }
 
-  // 2. Dirección coherente
+  // 2. Dirección coherente y moneda del colaborador
   if (ctx.collaborator) {
     const sameAddress =
       ctx.collaborator.address === payment.address &&
       ctx.collaborator.addressType === payment.addressType;
     if (!sameAddress) {
-      reasons.push(
-        "La dirección no coincide con la registrada para ese colaborador.",
+      block("La dirección no coincide con la registrada para esa persona.");
+    }
+    if (ctx.collaborator.currency !== payment.currency) {
+      block(
+        `Esa persona cobra en ${ctx.collaborator.currency}, no en ${payment.currency}.`,
       );
-      decision = mergeDecision(decision, "BLOCK");
     }
   }
 
   // 3. Monto vs. pactado
   if (ctx.collaborator && payment.kind === "payroll") {
     const agreed = d(ctx.collaborator.agreedAmount);
-    const amount = d(payment.amount);
     const tolPct = d(rules.payroll.maxOverAgreedPct ?? "0");
     const maxAllowed = agreed.mul(d("1").plus(tolPct.div(100)));
 
     if (rules.payroll.payAgreedAmountOnly && amount.gt(maxAllowed)) {
-      reasons.push(
-        `El monto supera lo pactado (${ctx.collaborator.agreedAmount} ${ctx.collaborator.currency}).`,
+      needsPermission(
+        `El importe supera lo pactado (${formatMoney(ctx.collaborator.agreedAmount, ctx.collaborator.currency)}).`,
       );
-      decision = mergeDecision(decision, "NEEDS_EXCEPTION");
     } else if (amount.lt(agreed)) {
-      reasons.push("El monto es menor a lo pactado; se permite con nota.");
+      notes.push("El importe es menor a lo pactado.");
     }
   }
 
-  // 4. Duplicado
+  // 4. Duplicado: mismo colaborador y mismo tipo de pago ya enviado o en curso
   if (payment.collaboratorId) {
-    const sent = ctx.periodPayments.some(
-      (p) =>
-        p.collaboratorId === payment.collaboratorId &&
-        ["SUBMITTED", "PENDING", "SUCCESS", "AWAITING_BELO_APPROVAL"].includes(
-          p.state,
-        ),
-    );
+    const origin = payment.origin ?? "payroll";
+    const sent = ctx.periodPayments.some((p) => {
+      if (payment.paymentId && p.id === payment.paymentId) return false;
+      if (p.collaboratorId !== payment.collaboratorId) return false;
+      if (!(SENT_STATES as readonly string[]).includes(p.state as PaymentState)) {
+        return false;
+      }
+      const pOrigin = p.origin ?? "payroll";
+      if (pOrigin !== origin) return false;
+      if (origin === "adhoc") {
+        return (
+          isDec(p.amount) &&
+          d(p.amount).eq(amount) &&
+          (p.currency ?? payment.currency) === payment.currency
+        );
+      }
+      return true;
+    });
     if (sent) {
-      reasons.push("Ya existe un pago enviado o exitoso en este período.");
-      decision = mergeDecision(decision, "BLOCK");
+      block(
+        origin === "adhoc"
+          ? "Ya existe un pago igual enviado o en curso para esta persona."
+          : "Ya existe un pago enviado o en curso para esta persona en el período.",
+      );
     }
   }
 
-  // 5. Red disponible y montos
-  const network = ctx.networks.find(
-    (n) => n.addressType === payment.addressType,
-  );
-  if (!network) {
-    reasons.push("Esa red no está disponible para la moneda.");
-    decision = mergeDecision(decision, "BLOCK");
-  } else if (!network.available) {
-    reasons.push("La red elegida no está disponible ahora.");
-    decision = mergeDecision(decision, "BLOCK");
+  // 5. Red disponible y límites de red (sin datos de red, no se paga)
+  if (ctx.networks === null) {
+    block("No pude verificar las redes de Belo; no se movió dinero.");
   } else {
-    const amount = d(payment.amount);
-    if (amount.lt(d(network.minAmount))) {
-      reasons.push(
-        `El monto es menor al mínimo de la red (${network.minAmount}).`,
-      );
-      decision = mergeDecision(decision, "BLOCK");
-    }
-    if (amount.gt(d(network.maxAmount))) {
-      reasons.push(
-        `El monto supera el máximo de la red (${network.maxAmount}).`,
-      );
-      decision = mergeDecision(decision, "BLOCK");
+    const network = ctx.networks.find(
+      (n) => n.addressType === payment.addressType,
+    );
+    if (!network) {
+      block("Esa red no está disponible para la moneda.");
+    } else if (!network.available) {
+      block("La red elegida no está disponible ahora.");
+    } else if (!isDec(network.minAmount) || !isDec(network.maxAmount)) {
+      block("No pude verificar los límites de la red; no se movió dinero.");
+    } else {
+      if (amount.lt(d(network.minAmount))) {
+        block(`El importe es menor al mínimo de la red (${network.minAmount}).`);
+      }
+      if (amount.gt(d(network.maxAmount))) {
+        block(`El importe supera el máximo de la red (${network.maxAmount}).`);
+      }
     }
   }
 
-  // 6. Saldo suficiente
-  const bal = ctx.balances.find((b) => b.currency === payment.currency);
-  const available = bal ? d(bal.amount) : d("0");
-  if (available.lt(d(payment.amount))) {
-    reasons.push("Falta saldo; no se movió dinero.");
-    decision = mergeDecision(decision, "BLOCK");
+  // 6. Saldo suficiente (sin saldo verificable, no se paga)
+  if (ctx.balances === null) {
+    block("No pude verificar tu saldo; no se movió dinero.");
+  } else {
+    const bal = ctx.balances.find((b) => b.currency === payment.currency);
+    const available = bal && isDec(bal.amount) ? d(bal.amount) : d("0");
+    if (available.lt(amount)) {
+      block("Falta saldo; no se movió dinero.");
+    }
   }
 
-  // 7. Fuera de nómina sobre umbral
+  // 7. Dinero disponible para distribuir (saldo - reservas - compromisos)
+  if (ctx.availableToDistribute === null) {
+    block("No pude calcular el dinero disponible; no se movió dinero.");
+  } else if (ctx.availableToDistribute !== undefined) {
+    if (!isDec(ctx.availableToDistribute)) {
+      block("No pude calcular el dinero disponible; no se movió dinero.");
+    } else if (amount.gt(d(ctx.availableToDistribute))) {
+      block(
+        `Supera el dinero disponible para distribuir (${formatMoney(ctx.availableToDistribute, payment.currency)}).`,
+      );
+    }
+  }
+
+  // 8. Fuera de nómina sobre umbral
   if (payment.kind === "outside") {
     const threshold = rules.limits.outsidePayrollRequiresApprovalAbove;
     if (
       payment.currency === threshold.currency &&
-      d(payment.amount).gt(d(threshold.amount))
+      amount.gt(d(threshold.amount))
     ) {
-      reasons.push(
-        `Fuera de nómina supera el umbral de ${threshold.amount} ${threshold.currency}.`,
+      needsPermission(
+        `Fuera de nómina supera el umbral de ${formatMoney(threshold.amount, threshold.currency)}.`,
       );
-      decision = mergeDecision(decision, "NEEDS_EXCEPTION");
     }
   }
 
-  // 8. Tope mensual
+  // 9. Presupuesto mensual: un exceso se bloquea, no se pide permiso
   const cap = rules.limits.monthlyOutflowCap;
   if (cap && payment.currency === cap.currency) {
-    const soFar = d(ctx.monthlyOutflowSoFar ?? "0");
-    if (soFar.plus(d(payment.amount)).gt(d(cap.amount))) {
-      reasons.push(
-        `Supera el tope mensual de egresos (${cap.amount} ${cap.currency}).`,
-      );
-      decision = mergeDecision(decision, "NEEDS_EXCEPTION");
+    if (!isDec(ctx.monthlyOutflowSoFar ?? null)) {
+      block("No pude verificar el presupuesto mensual; no se movió dinero.");
+    } else {
+      const committed = d(ctx.monthlyOutflowSoFar as string);
+      if (committed.plus(amount).gt(d(cap.amount))) {
+        const left = d(cap.amount).minus(committed);
+        block(
+          `Supera el presupuesto mensual de ${formatMoney(cap.amount, cap.currency)}: quedan ${formatMoney(
+            left.isNegative() ? "0" : left.toFixed(2),
+            cap.currency,
+          )}.`,
+        );
+      }
     }
   }
 
-  if (reasons.length === 0) {
-    reasons.push("Cumple tus reglas.");
-  }
-
-  return { decision, reasons };
+  return finish();
 }
 
 export type Allocation = {

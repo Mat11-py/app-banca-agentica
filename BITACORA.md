@@ -181,3 +181,7 @@ Lectura real de `belo_list_transactions` (página 1, límite 20): `data: []`, `p
 ### Moneda base USDT — 2026-11-28
 
 La caja de la agencia usa **USDT**, no USD. `DEFAULT_RULES`, el seed y los colaboradores nuevos quedan en USDT. Si una regla guardada o una fila de colaboradores, sobres, cobros o pagos tiene `currency: "USD"`, se reescribe a `USDT` al abrir la app. El texto libre ("500 USD") no se cambia. `formatMoney` muestra `1.234,50 USDT`: 2 decimales en USDT, USDC y monedas locales digitales; hasta 6 en BTC, ETH y SOL, sin ceros de relleno.
+
+---
+## Perfeccionamiento 30X
+Tres funciones (Caja, Pagos, Actividad); modo demo con adaptador simulado; correcciones H1-H10 (ver INFORME_FINAL_PERFECCIONAMIENTO_MVP_30X_BELO.md). Migración 0002 pendiente de aplicar en Supabase real.

@@ -4,8 +4,8 @@ type LogoSlotProps = {
   className?: string;
   /** Resuelto en servidor; si falta, placeholder. */
   logoSrc?: string | null;
-  /** Variante de tamaño: nav vs hero de bienvenida. */
-  size?: "nav" | "hero";
+  /** Variante de tamaño: cabecera de la app, nav o hero de bienvenida. */
+  size?: "header" | "nav" | "hero";
 };
 
 /**
@@ -20,7 +20,9 @@ export function LogoSlot({
     const box =
       size === "hero"
         ? "relative h-16 w-full max-w-md sm:h-20"
-        : "relative h-12 w-full";
+        : size === "header"
+          ? "relative h-8 w-full"
+          : "relative h-12 w-full";
     return (
       <div
         className={`${box} overflow-hidden ${className}`}
@@ -29,7 +31,7 @@ export function LogoSlot({
           src={logoSrc}
           alt=""
           fill
-          className="object-contain object-left p-2 sm:p-2.5"
+          className={size === "header" ? "object-contain object-left" : "object-contain object-left p-2 sm:p-2.5"}
           priority
           sizes={size === "hero" ? "28rem" : "12rem"}
         />

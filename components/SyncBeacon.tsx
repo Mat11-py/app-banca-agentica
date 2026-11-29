@@ -1,33 +1,35 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-/** Dispara /api/sync al montar y cada 60s si la pestaña está visible. */
+/**
+ * Cada minuto, con la pestaña visible, busca ingresos nuevos para que el agente
+ * prepare una propuesta de distribución. No mueve dinero ni cambia reglas.
+ */
 export function SyncBeacon() {
+  const router = useRouter();
   useEffect(() => {
     let cancelled = false;
-
     async function sync() {
       if (document.visibilityState !== "visible" || cancelled) return;
       try {
-        await fetch("/api/sync");
+        const res = await fetch("/api/sync");
+        if (res.ok && !cancelled) router.refresh();
       } catch {
-        // best-effort
+        // Sin conexión: se reintenta en el siguiente ciclo.
       }
     }
-
-    void sync();
     const timer = setInterval(() => void sync(), 60_000);
-    const onVis = () => {
+    const onVisible = () => {
       if (document.visibilityState === "visible") void sync();
     };
-    document.addEventListener("visibilitychange", onVis);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVis);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
-
+  }, [router]);
   return null;
 }

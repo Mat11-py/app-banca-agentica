@@ -3,6 +3,10 @@
     {
       "path": "/api/cron/fx",
       "schedule": "0 12 * * *"
+    },
+    {
+      "path": "/api/cron/cleanup-demo",
+      "schedule": "30 12 * * *"
     }
   ]
 }

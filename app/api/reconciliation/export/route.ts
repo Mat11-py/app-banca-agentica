@@ -1,27 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabase } from "@/lib/db/supabase";
+import { z } from "zod";
+import { listPaymentsForUser } from "@/lib/db/queries";
+import { csvCell } from "@/lib/csv";
+import { paymentStateLabel } from "@/lib/engine/payment-labels";
+import { decisionSentence } from "@/lib/llm/explain";
+import { fail } from "@/lib/security/guard";
 import { getSession } from "@/lib/session";
+import { limaPeriod } from "@/lib/time";
 
 export const runtime = "nodejs";
 
+const HEADER = [
+  "fecha",
+  "tipo",
+  "destinatario",
+  "direccion",
+  "concepto",
+  "importe",
+  "moneda",
+  "decision_de_reglas",
+  "autorizado_por_usuario",
+  "id_operacion_belo",
+  "estado",
+];
+
 export async function GET(req: NextRequest) {
   const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Sesión requerida" }, { status: 401 });
-  }
-  const period =
-    req.nextUrl.searchParams.get("period") ||
-    `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`;
+  if (!session) return fail("Sesión requerida", 401);
+  const periodParam = req.nextUrl.searchParams.get("period");
+  const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).safeParse(periodParam).success
+    ? (periodParam as string)
+    : limaPeriod();
 
-  const { data: payments } = await getSupabase()
-    .from("payments")
-    .select("*, collaborators(name)")
-    .eq("user_id", session.userId);
-
-  const header =
-    "fecha,tipo,contraparte,canal,monto,moneda,comision,moneda_comision,par_conversion,precio_conversion,monto_destino,cliente_o_proyecto,regla_aplicada,aprobado_por,id_operacion_belo,estado";
-
-  const lines = (payments ?? [])
+  const payments = await listPaymentsForUser(session.userId, 500);
+  const lines = payments
     .filter((p) => String(p.updated_at || "").startsWith(period))
     .map((p) => {
       const name =
@@ -30,28 +42,26 @@ export async function GET(req: NextRequest) {
           : "";
       return [
         p.updated_at,
-        "pago_equipo",
+        p.kind === "adhoc" ? "pago_agente" : "pago_equipo",
         name,
-        p.address_type,
+        p.address,
+        p.concept ?? "",
         p.amount,
         p.currency,
-        "",
-        "",
-        "",
-        "",
-        "",
-        p.client_tag ?? "",
-        p.rule_decision ?? "",
-        p.user_approved_at ? "usuario" : "",
+        decisionSentence({
+          decision: p.rule_decision as string | null,
+          exceptionApproved: Boolean(p.exception_approved_at),
+          reasons: Array.isArray(p.rule_reasons) ? (p.rule_reasons as string[]) : [],
+        }),
+        p.user_approved_at ? "sí" : "no",
         p.belo_transaction_id ?? "",
-        p.state,
+        paymentStateLabel(String(p.state)),
       ]
-        .map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`)
+        .map(csvCell)
         .join(",");
     });
 
-  const bom = "\uFEFF";
-  const csv = bom + [header, ...lines].join("\n");
+  const csv = "\uFEFF" + [HEADER.join(","), ...lines].join("\n");
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

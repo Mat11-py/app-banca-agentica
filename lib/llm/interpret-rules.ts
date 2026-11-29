@@ -1,4 +1,4 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { RulesSchema } from "@/lib/engine/rules.schema";
 import { getGroq, groqModel } from "./groq";
 
@@ -43,7 +43,7 @@ const RESPONSE_SCHEMA = {
         payroll: {
           type: "object",
           additionalProperties: false,
-          required: ["payday", "payAgreedAmountOnly"],
+          required: ["payday", "payAgreedAmountOnly", "maxOverAgreedPct"],
           properties: {
             payday: {
               anyOf: [
@@ -65,6 +65,7 @@ const RESPONSE_SCHEMA = {
               ],
             },
             payAgreedAmountOnly: { type: "boolean" },
+            maxOverAgreedPct: { type: "string" },
           },
         },
         destinations: {
@@ -78,8 +79,17 @@ const RESPONSE_SCHEMA = {
         limits: {
           type: "object",
           additionalProperties: false,
-          required: ["outsidePayrollRequiresApprovalAbove"],
+          required: ["outsidePayrollRequiresApprovalAbove", "monthlyOutflowCap"],
           properties: {
+            monthlyOutflowCap: {
+              type: "object",
+              additionalProperties: false,
+              required: ["amount", "currency"],
+              properties: {
+                amount: { type: "string" },
+                currency: { type: "string" },
+              },
+            },
             outsidePayrollRequiresApprovalAbove: {
               type: "object",
               additionalProperties: false,
@@ -116,7 +126,9 @@ Si no dicen el día de pago, usa last_day.
 Si no dicen otra cosa, payAgreedAmountOnly es true.
 No agregues ambiguities por supuestos que ya tomaste.
 summaryCards en español, con los porcentajes y el umbral.
-Si el texto menciona un tope mensual o una conversión y no hay campo para eso, descríbelo en ambiguities.`;
+Tope mensual de egresos: si el texto lo menciona, ponlo en limits.monthlyOutflowCap. Si no lo menciona, usa amount "0.00" (significa sin tope) y currency "USDT".
+maxOverAgreedPct: porcentaje que se tolera por encima de lo pactado; si no lo mencionan, "0".
+Si el texto menciona una conversión de monedas y no hay campo para eso, descríbelo en ambiguities.`;
 
 function tidyPercent(value: unknown): unknown {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
@@ -143,6 +155,20 @@ export function parseInterpretedRules(raw: unknown): InterpretResult {
     }
     const money = rules?.limits?.outsidePayrollRequiresApprovalAbove;
     if (money) money.amount = tidyAmount(money.amount);
+    const limits = rules?.limits as Record<string, unknown> | undefined;
+    const cap = limits?.monthlyOutflowCap as { amount?: unknown } | undefined;
+    if (limits && cap) {
+      cap.amount = tidyAmount(cap.amount);
+      // Monto cero = sin tope (en modo estricto el modelo no puede omitir campos).
+      if (cap.amount === "0.00" || cap.amount === "0") {
+        delete limits.monthlyOutflowCap;
+      }
+    }
+    const payroll = (raw as { rules?: { payroll?: Record<string, unknown> } }).rules
+      ?.payroll;
+    if (payroll && "maxOverAgreedPct" in payroll) {
+      payroll.maxOverAgreedPct = tidyPercent(payroll.maxOverAgreedPct);
+    }
   }
   return InterpretResultSchema.parse(raw);
 }
@@ -187,3 +213,4 @@ export async function interpretRules(input: {
     return await once();
   }
 }
+

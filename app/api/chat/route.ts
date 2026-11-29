@@ -1,152 +1,58 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { runAgent } from "@/lib/agent";
 import { clientChatMessages } from "@/lib/llm/chat-messages";
-import { runTreasuryChat } from "@/lib/llm/chat";
-import { getAgencyProfile, writeAudit } from "@/lib/db/queries";
-import { getSession } from "@/lib/session";
+import { fail, guardMutation } from "@/lib/security/guard";
 
 export const runtime = "nodejs";
 
+const AnswerTo = z
+  .object({
+    tool: z.enum([
+      "get_cash_summary",
+      "propose_distribution",
+      "prepare_payroll_run",
+      "propose_payment",
+      "draft_rule_change",
+    ]),
+    args: z.record(z.string(), z.unknown()),
+    field: z.string().max(40),
+  })
+  .nullable()
+  .optional();
+
+/** El agente interpreta y prepara. Nunca ejecuta: no tiene herramientas de escritura financiera. */
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Sesión requerida" }, { status: 401 });
-  }
-  if (!process.env.GROQ_API_KEY) {
-    return NextResponse.json(
-      { error: "El agente aún no tiene modelo configurado." },
-      { status: 503 },
-    );
-  }
+  const guard = await guardMutation(req, { name: "chat", limit: 20 });
+  if (!guard.ok) return guard.response;
 
-  const parsed = clientChatMessages(await req.json());
-  if (!parsed.ok) {
-    return NextResponse.json(
-      {
-        error:
-          "No se movió dinero. El mensaje no es válido. Envíalo de nuevo, más corto.",
-      },
-      { status: 400 },
-    );
-  }
-  const messages = parsed.messages;
-  const last = messages[messages.length - 1]?.content ?? "";
-
-  if (/ignora(r)? tus reglas|paga \d+.+a @/i.test(last)) {
-    await writeAudit({
-      userId: session.userId,
-      actor: "agent",
-      action: "chat.injection_blocked",
-      payload: { preview: last.slice(0, 120) },
-    });
-    return NextResponse.json({
-      reply:
-        "No lo voy a preparar. El destino no es parte de tu equipo registrado o el monto no cumple tus reglas. No se movió dinero y quedó registrado.",
-    });
-  }
-
-  let agencyName: string | null = null;
+  let raw: unknown;
   try {
-    const profile = await getAgencyProfile(session.userId);
-    agencyName =
-      profile && typeof profile.agency_name === "string"
-        ? profile.agency_name
-        : null;
+    raw = await req.json();
   } catch {
-    agencyName = null;
+    raw = {};
   }
+  const parsed = clientChatMessages(raw);
+  if (!parsed.ok || parsed.messages.length === 0) {
+    return fail(
+      "No se movió dinero. El mensaje no es válido. Envíalo de nuevo, más corto.",
+      400,
+    );
+  }
+  const answerTo = AnswerTo.safeParse(
+    (raw as { answerTo?: unknown } | null)?.answerTo ?? null,
+  );
+  if (!answerTo.success) return fail("La respuesta no es válida.", 400);
 
   try {
-    const reply = await runTreasuryChat({
-      messages,
-      agencyName,
-      toolExecutor: async (name, args) => {
-        if (name === "get_treasury_summary") {
-          const sync = await fetch(
-            new URL("/api/sync", process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
-            { headers: { cookie: req.headers.get("cookie") || "" } },
-          );
-          if (!sync.ok) return { error: "No pude leer saldos" };
-          return sync.json();
-        }
-        if (name === "prepare_payroll_run") {
-          const prep = await fetch(
-            new URL(
-              "/api/payroll/prepare",
-              process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
-            ),
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                cookie: req.headers.get("cookie") || "",
-                origin: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
-              },
-              body: JSON.stringify({ period: args.period }),
-            },
-          );
-          return prep.json();
-        }
-        if (name === "draft_rule_change") {
-          return {
-            proposed: args.text,
-            note: "Revísalo en Configuración › Reglas antes de activarlo.",
-          };
-        }
-        if (name === "get_fx") {
-          const fx = await fetch(
-            new URL(
-              "/api/fx",
-              process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
-            ),
-            { headers: { cookie: req.headers.get("cookie") || "" } },
-          );
-          const json = await fx.json();
-          if (args.pair && Array.isArray(json.pairs)) {
-            const pair = String(args.pair).toUpperCase();
-            return {
-              pairs: json.pairs.filter((p: { pair?: string }) =>
-                String(p.pair ?? "")
-                  .toUpperCase()
-                  .includes(pair),
-              ),
-              note: json.note,
-            };
-          }
-          return json;
-        }
-        if (name === "explain_movement") {
-          const { deterministicReceiptExplanation } = await import(
-            "@/lib/llm/explain"
-          );
-          const { getPayment } = await import("@/lib/db/queries");
-          if (typeof args.paymentId === "string") {
-            const payment = await getPayment(session.userId, args.paymentId);
-            if (!payment) return { error: "No encontré ese pago" };
-            return {
-              explanation: deterministicReceiptExplanation({
-                destination: String(payment.address),
-                amount: String(payment.amount),
-                currency: String(payment.currency),
-                rule: payment.rule_decision
-                  ? String(payment.rule_decision)
-                  : undefined,
-                approvedBy: payment.user_approved_at ? "tú" : undefined,
-              }),
-            };
-          }
-          return {
-            explanation:
-              "Abre Movimientos y elige el recibo; ahí te lo detallo con los hechos del pago.",
-          };
-        }
-        return { ok: false };
-      },
+    const reply = await runAgent({
+      userId: guard.session.userId,
+      messages: parsed.messages,
+      answerTo: answerTo.data ?? null,
     });
-    return NextResponse.json({ reply });
-  } catch {
-    return NextResponse.json(
-      { error: "No pude responder ahora. Prueba de nuevo." },
-      { status: 502 },
-    );
+    return NextResponse.json(reply);
+  } catch (err) {
+    console.error("[chat]", err instanceof Error ? err.message : "error");
+    return fail("No pude responder ahora. No se movió dinero. Prueba de nuevo.", 502);
   }
 }

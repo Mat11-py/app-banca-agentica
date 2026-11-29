@@ -8,6 +8,7 @@ export const PaymentStates = [
   "FAILED_PREVIEW",
   "QUOTE_EXPIRED",
   "USER_APPROVED",
+  "CONFIRMING",
   "SUBMITTED",
   "AWAITING_BELO_APPROVAL",
   "PENDING",
@@ -21,13 +22,16 @@ export type PaymentState = (typeof PaymentStates)[number];
 const TRANSITIONS: Record<PaymentState, readonly PaymentState[]> = {
   DRAFT: ["BLOCKED", "NEEDS_EXCEPTION", "READY"],
   BLOCKED: [],
-  NEEDS_EXCEPTION: ["READY", "CANCELLED"],
-  READY: ["QUOTED", "FAILED_PREVIEW"],
+  NEEDS_EXCEPTION: ["READY", "CANCELLED", "BLOCKED"],
+  READY: ["QUOTED", "FAILED_PREVIEW", "CANCELLED", "BLOCKED"],
   CANCELLED: [],
-  QUOTED: ["QUOTE_EXPIRED", "USER_APPROVED"],
+  QUOTED: ["QUOTE_EXPIRED", "USER_APPROVED", "CANCELLED", "BLOCKED"],
   FAILED_PREVIEW: ["READY"],
-  QUOTE_EXPIRED: ["QUOTED"],
-  USER_APPROVED: ["SUBMITTED"],
+  QUOTE_EXPIRED: ["QUOTED", "CANCELLED"],
+  // Una aprobación se invalida volviendo a QUOTED (la cotización cambió).
+  USER_APPROVED: ["CONFIRMING", "QUOTED", "QUOTE_EXPIRED"],
+  // CONFIRMING: un único solicitante adquirió el derecho de llamar a Belo.
+  CONFIRMING: ["SUBMITTED", "UNKNOWN", "BLOCKED"],
   SUBMITTED: [
     "AWAITING_BELO_APPROVAL",
     "PENDING",
@@ -47,6 +51,62 @@ const TRANSITIONS: Record<PaymentState, readonly PaymentState[]> = {
     "UNKNOWN",
   ],
 };
+
+/**
+ * Estados en los que el dinero se movió, puede moverse o ya se envió.
+ * Un pago en estos estados nunca se sobrescribe ni se vuelve a preparar (H1).
+ */
+export const LOCKED_STATES: readonly PaymentState[] = [
+  "USER_APPROVED",
+  "CONFIRMING",
+  "SUBMITTED",
+  "AWAITING_BELO_APPROVAL",
+  "PENDING",
+  "SUCCESS",
+  "UNKNOWN",
+];
+
+/** Estados que se pueden reescribir al volver a preparar la corrida. */
+export const REWRITABLE_STATES: readonly PaymentState[] = [
+  "DRAFT",
+  "BLOCKED",
+  "NEEDS_EXCEPTION",
+  "READY",
+  "QUOTED",
+  "QUOTE_EXPIRED",
+  "FAILED_PREVIEW",
+  "FAILED",
+  "CANCELLED",
+];
+
+/** Estados que ya comprometen dinero del presupuesto (enviados o reservados). */
+export const BUDGET_STATES: readonly PaymentState[] = [
+  "READY",
+  "QUOTED",
+  "QUOTE_EXPIRED",
+  ...LOCKED_STATES,
+];
+
+/** Estados con dinero fuera de la cuenta o en camino, aún no reflejado en el saldo. */
+export const IN_FLIGHT_STATES: readonly PaymentState[] = [
+  "USER_APPROVED",
+  "CONFIRMING",
+  "SUBMITTED",
+  "AWAITING_BELO_APPROVAL",
+  "PENDING",
+  "UNKNOWN",
+];
+
+/** Estados que bloquean un duplicado del mismo pago. */
+export const SENT_STATES: readonly PaymentState[] = [
+  "CONFIRMING",
+  "SUBMITTED",
+  "PENDING",
+  "SUCCESS",
+  "AWAITING_BELO_APPROVAL",
+  "UNKNOWN",
+  "USER_APPROVED",
+];
 
 export function canTransition(from: PaymentState, to: PaymentState): boolean {
   return TRANSITIONS[from].includes(to);
@@ -100,14 +160,8 @@ export function hasDuplicateSentPayment(
   return payments.some(
     (p) =>
       p.collaboratorId === collaboratorId &&
-      (
-        [
-          "SUBMITTED",
-          "PENDING",
-          "SUCCESS",
-          "AWAITING_BELO_APPROVAL",
-        ] as PaymentState[]
-      ).includes(p.state),
+      (SENT_STATES as readonly PaymentState[]).includes(p.state) &&
+      p.state !== "USER_APPROVED",
   );
 }
 
@@ -117,14 +171,10 @@ export function mapBeloStatus(input: {
   approval?: string | null;
 }): PaymentState {
   const status = (input.status ?? "").toLowerCase();
-  const approval = (input.approval ?? "").toLowerCase();
 
   if (status === "awaiting_approval") return "AWAITING_BELO_APPROVAL";
   if (status === "pending") return "PENDING";
   if (status === "success") return "SUCCESS";
-  if (status === "failed") {
-    if (approval === "rejected" || approval === "expired") return "FAILED";
-    return "FAILED";
-  }
+  if (status === "failed") return "FAILED";
   return "UNKNOWN";
 }

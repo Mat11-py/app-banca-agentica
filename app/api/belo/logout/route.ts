@@ -1,23 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteBeloConnection, writeAudit } from "@/lib/db/queries";
+import { deleteBeloConnection, isDemoUser, writeAudit } from "@/lib/db/queries";
+import { fail, originOk } from "@/lib/security/guard";
 import { clearSessionCookie, getSession } from "@/lib/session";
 
 export const runtime = "nodejs";
 
-function originAllowed(req: NextRequest) {
-  const origin = req.headers.get("origin");
-  const app = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
-  if (!origin || !app) return false;
-  return origin.replace(/\/$/, "") === app;
-}
-
+/** Cierra la sesión. En cuentas reales también borra los tokens guardados de Belo. */
 export async function POST(req: NextRequest) {
-  if (!originAllowed(req)) {
-    return NextResponse.json({ error: "Origen no permitido" }, { status: 403 });
-  }
-
+  if (!originOk(req)) return fail("Origen no permitido", 403);
   const session = await getSession();
-  if (session) {
+  if (session && !(await isDemoUser(session.userId))) {
     await deleteBeloConnection(session.userId).catch(() => undefined);
     await writeAudit({
       userId: session.userId,

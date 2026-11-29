@@ -1,23 +1,25 @@
-import { redirect } from "next/navigation";
-import { AppShell } from "@/components/AppShell";
-import { PagosClient } from "@/components/PagosClient";
-import { getBeloConnection, listCollaborators } from "@/lib/db/queries";
-import { getSession } from "@/lib/session";
+import { AppFrame } from "@/components/AppFrame";
+import { PagosClient } from "@/components/pagos/PagosClient";
+import { requireContext } from "@/lib/app-context";
+import { listCollaborators } from "@/lib/db/queries";
+import { loadRunViews } from "@/lib/engine/views";
 
 export const dynamic = "force-dynamic";
 
 export default async function PagosPage() {
-  const session = await getSession();
-  if (!session) redirect("/");
-
-  const connection = await getBeloConnection(session.userId);
-  if (!connection) redirect("/");
-
-  const collaborators = await listCollaborators(session.userId);
-
+  const ctx = await requireContext();
+  const [payments, team] = await Promise.all([
+    loadRunViews(ctx.userId),
+    listCollaborators(ctx.userId),
+  ]);
   return (
-    <AppShell scopesOk={connection.scopes_ok}>
-      <PagosClient initialCollaborators={collaborators} />
-    </AppShell>
+    <AppFrame ctx={ctx}>
+      <PagosClient
+        initialPayments={payments}
+        team={team}
+        demo={ctx.demo}
+        canPay={ctx.canPay}
+      />
+    </AppFrame>
   );
 }

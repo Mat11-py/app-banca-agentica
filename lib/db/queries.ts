@@ -133,14 +133,39 @@ export async function writeAudit(input: {
   actor: "user" | "agent" | "system";
   action: string;
   payload?: unknown;
+  /** Entidad a la que se refiere el evento (p. ej. el id del pago). */
+  entityId?: string;
 }) {
   const { error } = await getSupabase().from("audit_log").insert({
     user_id: input.userId,
     actor: input.actor,
     action: input.action,
     payload: input.payload ?? null,
+    entity_id: input.entityId ?? null,
   });
   if (error) throw error;
+}
+
+export async function listAuditForEntity(userId: string, entityId: string) {
+  const { data, error } = await getSupabase()
+    .from("audit_log")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("entity_id", entityId)
+    .order("id", { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function listRecentAudit(userId: string, limit = 50) {
+  const { data, error } = await getSupabase()
+    .from("audit_log")
+    .select("*")
+    .eq("user_id", userId)
+    .order("id", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return data ?? [];
 }
 
 export type CollaboratorRow = {
@@ -270,7 +295,7 @@ export async function listPaymentsForRun(userId: string, runId: string) {
   return data ?? [];
 }
 
-export async function upsertPaymentDraft(input: {
+export type PaymentDraftInput = {
   userId: string;
   runId: string;
   collaboratorId: string;
@@ -281,14 +306,30 @@ export async function upsertPaymentDraft(input: {
   state: string;
   ruleDecision?: string;
   ruleReasons?: unknown;
-}) {
-  const { data: existing } = await getSupabase()
-    .from("payments")
-    .select("id")
-    .eq("run_id", input.runId)
-    .eq("collaborator_id", input.collaboratorId)
-    .maybeSingle();
+  kind?: "payroll" | "adhoc";
+  concept?: string | null;
+  rulesVersion?: number | null;
+};
 
+const REWRITABLE = [
+  "DRAFT",
+  "BLOCKED",
+  "NEEDS_EXCEPTION",
+  "READY",
+  "QUOTED",
+  "QUOTE_EXPIRED",
+  "FAILED_PREVIEW",
+  "FAILED",
+  "CANCELLED",
+];
+
+/**
+ * Guarda el borrador de la nómina de un colaborador sin pisar pagos en curso.
+ * Un pago enviado, aprobado, pendiente, exitoso o desconocido queda intacto
+ * (H1): el UPDATE es condicional al estado y devuelve `locked: true`.
+ */
+export async function savePayrollDraft(input: PaymentDraftInput) {
+  const db = getSupabase();
   const row = {
     user_id: input.userId,
     run_id: input.runId,
@@ -298,30 +339,291 @@ export async function upsertPaymentDraft(input: {
     address_type: input.addressType,
     address: input.address,
     state: input.state,
+    kind: "payroll",
+    concept: input.concept ?? null,
     rule_decision: input.ruleDecision ?? null,
     rule_reasons: input.ruleReasons ?? [],
+    rules_version: input.rulesVersion ?? null,
     updated_at: new Date().toISOString(),
   };
 
-  if (existing?.id) {
-    const { data, error } = await getSupabase()
+  const findExisting = async () => {
+    const { data, error } = await db
       .from("payments")
-      .update(row)
-      .eq("id", existing.id)
-      .eq("user_id", input.userId)
       .select("*")
-      .single();
+      .eq("user_id", input.userId)
+      .eq("run_id", input.runId)
+      .eq("collaborator_id", input.collaboratorId)
+      .eq("kind", "payroll")
+      .maybeSingle();
     if (error) throw error;
-    return data;
+    return data as Record<string, unknown> | null;
+  };
+
+  const existing = await findExisting();
+  if (existing) {
+    const { data, error } = await db
+      .from("payments")
+      .update({
+        ...row,
+        preview: null,
+        quote_expires_at: null,
+        quote_hash: null,
+        approval_hash: null,
+        user_approved_at: null,
+        exception_approved_at: null,
+        belo_transaction_id: null,
+        belo_status: null,
+        belo_approval: null,
+        receipt: null,
+        explanation: null,
+      })
+      .eq("id", existing.id as string)
+      .eq("user_id", input.userId)
+      .in("state", REWRITABLE)
+      .select("*")
+      .maybeSingle();
+    if (error) throw error;
+    if (data) return { payment: data as Record<string, unknown>, locked: false };
+    const current = (await findExisting()) ?? existing;
+    return { payment: current, locked: true };
   }
 
-  const { data, error } = await getSupabase()
+  const { data, error } = await db
     .from("payments")
     .insert(row)
     .select("*")
     .single();
+  if (error) {
+    // Otra solicitud creó la fila entre la lectura y la inserción.
+    if ((error as { code?: string }).code === "23505") {
+      const current = await findExisting();
+      if (current) return { payment: current, locked: true };
+    }
+    throw error;
+  }
+  return { payment: data as Record<string, unknown>, locked: false };
+}
+
+/** Pago propuesto por el agente: siempre una fila nueva, nunca reescribe otra. */
+export async function createAdhocPayment(
+  input: PaymentDraftInput & { concept: string },
+) {
+  const { data, error } = await getSupabase()
+    .from("payments")
+    .insert({
+      user_id: input.userId,
+      run_id: input.runId,
+      collaborator_id: input.collaboratorId,
+      amount: input.amount,
+      currency: input.currency,
+      address_type: input.addressType,
+      address: input.address,
+      state: input.state,
+      kind: "adhoc",
+      concept: input.concept,
+      rule_decision: input.ruleDecision ?? null,
+      rule_reasons: input.ruleReasons ?? [],
+      rules_version: input.rulesVersion ?? null,
+      updated_at: new Date().toISOString(),
+    })
+    .select("*")
+    .single();
   if (error) throw error;
-  return data;
+  return data as Record<string, unknown>;
+}
+
+/**
+ * Transición atómica: cambia el pago solo si sigue en uno de los estados
+ * esperados. Devuelve la fila actualizada o `null` si otra solicitud ya
+ * lo movió (H6).
+ */
+export async function claimPaymentState(
+  userId: string,
+  paymentId: string,
+  from: string | string[],
+  patch: Record<string, unknown>,
+) {
+  const states = Array.isArray(from) ? from : [from];
+  const { data, error } = await getSupabase()
+    .from("payments")
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", paymentId)
+    .eq("user_id", userId)
+    .in("state", states)
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Record<string, unknown> | null) ?? null;
+}
+
+export async function listPaymentsForUser(userId: string, limit = 100) {
+  const { data, error } = await getSupabase()
+    .from("payments")
+    .select("*, collaborators(name)")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as Array<Record<string, unknown>>;
+}
+
+export async function getCollaborator(userId: string, id: string) {
+  const { data, error } = await getSupabase()
+    .from("collaborators")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as CollaboratorRow | null) ?? null;
+}
+
+export async function setCollaboratorActive(
+  userId: string,
+  id: string,
+  active: boolean,
+) {
+  const { data, error } = await getSupabase()
+    .from("collaborators")
+    .update({ active })
+    .eq("id", id)
+    .eq("user_id", userId)
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  return (data as CollaboratorRow | null) ?? null;
+}
+
+// --- Usuarios demo ---------------------------------------------------------
+
+const demoCache = new Map<string, boolean>();
+
+export async function isDemoUser(userId: string): Promise<boolean> {
+  const cached = demoCache.get(userId);
+  if (cached !== undefined) return cached;
+  const { data, error } = await getSupabase()
+    .from("users")
+    .select("id, is_demo")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  const value = Boolean(data?.is_demo);
+  if (data) demoCache.set(userId, value);
+  return value;
+}
+
+export async function createDemoUser() {
+  const token = crypto.randomUUID();
+  const { data, error } = await getSupabase()
+    .from("users")
+    .insert({
+      account_fingerprint: `demo:${token}`,
+      display_name: "Estudio Nómada (demo)",
+      is_demo: true,
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  demoCache.set(data.id as string, true);
+  return data as { id: string };
+}
+
+export function forgetDemoUser(userId: string) {
+  demoCache.delete(userId);
+}
+
+export async function getDemoState<T = unknown>(userId: string) {
+  const { data, error } = await getSupabase()
+    .from("demo_state")
+    .select("state")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data?.state as T | undefined) ?? null;
+}
+
+export async function saveDemoState(userId: string, state: unknown) {
+  const { error } = await getSupabase().from("demo_state").upsert({
+    user_id: userId,
+    state,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+}
+
+// --- Propuestas de distribución -------------------------------------------
+
+/** Idempotente: una propuesta por ingreso. Si ya existe, devuelve `null`. */
+export async function createDistributionProposal(input: {
+  userId: string;
+  sourceTransactionId: string;
+  amount: string;
+  currency: string;
+  slices: unknown;
+  ruleVersion: number;
+}) {
+  const { data, error } = await getSupabase()
+    .from("distribution_proposals")
+    .insert({
+      user_id: input.userId,
+      source_transaction_id: input.sourceTransactionId,
+      amount: input.amount,
+      currency: input.currency,
+      slices: input.slices,
+      rule_version: input.ruleVersion,
+      status: "proposed",
+    })
+    .select("*")
+    .single();
+  if (error) {
+    if ((error as { code?: string }).code === "23505") return null;
+    throw error;
+  }
+  return data as Record<string, unknown>;
+}
+
+export async function listDistributionProposals(
+  userId: string,
+  status?: string,
+) {
+  let q = getSupabase()
+    .from("distribution_proposals")
+    .select("*")
+    .eq("user_id", userId);
+  if (status) q = q.eq("status", status);
+  const { data, error } = await q.order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as Array<Record<string, unknown>>;
+}
+
+export async function getDistributionProposal(userId: string, id: string) {
+  const { data, error } = await getSupabase()
+    .from("distribution_proposals")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Record<string, unknown> | null) ?? null;
+}
+
+/** Solo una propuesta pendiente puede decidirse, y una sola vez. */
+export async function decideDistributionProposal(
+  userId: string,
+  id: string,
+  status: "accepted" | "dismissed",
+) {
+  const { data, error } = await getSupabase()
+    .from("distribution_proposals")
+    .update({ status, decided_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("user_id", userId)
+    .eq("status", "proposed")
+    .select("*")
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Record<string, unknown> | null) ?? null;
 }
 
 export async function updatePayment(
@@ -484,3 +786,53 @@ export async function getSupabasePayments(userId: string) {
   return data ?? [];
 }
 
+
+/** Activa una nueva versión de reglas; la anterior queda reemplazada (nunca se borra). */
+export async function activateRules(input: {
+  userId: string;
+  rawText: string;
+  rules: unknown;
+}) {
+  const db = getSupabase();
+  const { data: last, error: lastError } = await db
+    .from("treasury_rules")
+    .select("version")
+    .eq("user_id", input.userId)
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (lastError) throw lastError;
+  const version = Number(last?.version ?? 0) + 1;
+
+  const { data, error } = await db
+    .from("treasury_rules")
+    .insert({
+      user_id: input.userId,
+      version,
+      raw_text: input.rawText,
+      rules: input.rules,
+      ambiguities: [],
+      status: "superseded",
+      confirmed_at: new Date().toISOString(),
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  // Se reemplaza la regla activa y se activa la nueva; si algo falla, la anterior sigue vigente.
+  const { error: supersedeError } = await db
+    .from("treasury_rules")
+    .update({ status: "superseded" })
+    .eq("user_id", input.userId)
+    .eq("status", "active");
+  if (supersedeError) throw supersedeError;
+  const { data: activated, error: activateError } = await db
+    .from("treasury_rules")
+    .update({ status: "active" })
+    .eq("id", data.id)
+    .eq("user_id", input.userId)
+    .select("*")
+    .single();
+  if (activateError) throw activateError;
+  return activated;
+}

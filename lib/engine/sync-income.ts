@@ -7,10 +7,11 @@ import {
 } from "@/lib/engine/income";
 import { RulesSchema } from "@/lib/engine/rules.schema";
 import {
+  createDistributionProposal,
   deleteIncomeForTransaction,
   getActiveRules,
   getAgencyProfile,
-  saveAllocations,
+  listAllocations,
   upsertIncomeTag,
 } from "@/lib/db/queries";
 
@@ -33,7 +34,10 @@ function txCurrency(tx: Record<string, unknown>): string | null {
   return null;
 }
 
-/** Detecta cobros recibidos y arma sobres + etiqueta de cliente. */
+/**
+ * Detecta cobros recibidos, etiqueta al cliente y PROPONE una distribución.
+ * El agente no aplica nada por su cuenta: la propuesta espera la decisión del usuario.
+ */
 export async function syncIncomingDeposits(
   userId: string,
   transactionsRaw: unknown,
@@ -44,6 +48,9 @@ export async function syncIncomingDeposits(
     : DEFAULT_RULES;
   const ruleVersion = Number(active?.version ?? 0);
   const profile = await getAgencyProfile(userId);
+  const alreadyDistributed = new Set(
+    (await listAllocations(userId)).map((a) => String(a.source_transaction_id)),
+  );
   const clients = Array.isArray(profile?.clients)
     ? (profile!.clients as string[])
     : [];
@@ -76,12 +83,16 @@ export async function syncIncomingDeposits(
     if (!id || !amount || !currency) continue;
 
     const slices = allocateIncome({ amount, currency }, rules);
-    await saveAllocations({
-      userId,
-      sourceTransactionId: id,
-      ruleVersion,
-      slices,
-    });
+    if (!alreadyDistributed.has(id)) {
+      await createDistributionProposal({
+        userId,
+        sourceTransactionId: id,
+        amount,
+        currency,
+        slices,
+        ruleVersion,
+      });
+    }
 
     const counterparty = counterpartyLabel(tx);
     const match =

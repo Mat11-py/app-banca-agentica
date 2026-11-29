@@ -1,69 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { activateRules, writeAudit } from "@/lib/db/queries";
 import { RulesSchema } from "@/lib/engine/rules.schema";
 import { replaceUsdCurrency } from "@/lib/engine/usdt";
-import { getSupabase } from "@/lib/db/supabase";
-import { writeAudit } from "@/lib/db/queries";
-import { getSession } from "@/lib/session";
+import { fail, guardMutation, parseBody } from "@/lib/security/guard";
 
 export const runtime = "nodejs";
 
+const Body = z.object({
+  rawText: z.string().max(2000).optional(),
+  rules: z.unknown(),
+  ambiguities: z.array(z.string()).max(20).optional(),
+});
+
+/** Las reglas solo las activa el usuario, y solo si el esquema las valida. */
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session) {
-    return NextResponse.json({ error: "Sesión requerida" }, { status: 401 });
+  const guard = await guardMutation(req, { name: "rules-confirm", limit: 10 });
+  if (!guard.ok) return guard.response;
+  const body = await parseBody(req, Body);
+  if (!body.ok) return body.response;
+  if (body.data.ambiguities?.length) {
+    return fail("Resuelve las aclaraciones antes de activar.", 400);
   }
-  const body = (await req.json()) as {
-    rawText?: string;
-    rules?: unknown;
-    ambiguities?: string[];
-  };
-  if (body.ambiguities?.length) {
-    return NextResponse.json(
-      { error: "Resolvé las aclaraciones antes de activar" },
-      { status: 400 },
-    );
-  }
-  const rules = RulesSchema.parse(
-    replaceUsdCurrency(RulesSchema.parse(body.rules)).value,
-  );
+  const checked = RulesSchema.safeParse(body.data.rules);
+  if (!checked.success) return fail("Esas reglas no son válidas. No se activó nada.", 400);
+  const rules = RulesSchema.parse(replaceUsdCurrency(checked.data).value);
 
-  const db = getSupabase();
-  await db
-    .from("treasury_rules")
-    .update({ status: "superseded" })
-    .eq("user_id", session.userId)
-    .eq("status", "active");
-
-  const { data: last } = await db
-    .from("treasury_rules")
-    .select("version")
-    .eq("user_id", session.userId)
-    .order("version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const version = (last?.version ?? 0) + 1;
-  const { data, error } = await db
-    .from("treasury_rules")
-    .insert({
-      user_id: session.userId,
-      version,
-      raw_text: body.rawText ?? "",
-      rules,
-      ambiguities: [],
-      status: "active",
-      confirmed_at: new Date().toISOString(),
-    })
-    .select("*")
-    .single();
-  if (error) throw error;
-
+  const rule = await activateRules({
+    userId: guard.session.userId,
+    rawText: body.data.rawText ?? "",
+    rules,
+  });
   await writeAudit({
-    userId: session.userId,
+    userId: guard.session.userId,
     actor: "user",
     action: "rules.activated",
-    payload: { version },
+    payload: { version: rule.version },
   });
-
-  return NextResponse.json({ rule: data });
+  return NextResponse.json({ rule });
 }

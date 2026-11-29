@@ -5,6 +5,7 @@ import {
   openBeloSession,
   type BeloSession,
 } from "@/lib/belo/client";
+import { isDemoUser } from "@/lib/db/queries";
 
 /** Esquemas de input derivados de docs/belo-tools.json (F0). */
 
@@ -242,10 +243,22 @@ function unwrapList<T>(raw: unknown, key = "data"): T[] {
   return [];
 }
 
+/**
+ * Defensa en profundidad: un usuario demo jamás abre una sesión MCP real,
+ * aunque algún código lo intentara por error.
+ */
+export class DemoBlockedError extends Error {
+  constructor() {
+    super("El modo demo no puede usar la conexión real con Belo.");
+    this.name = "DemoBlockedError";
+  }
+}
+
 async function withUserSession<T>(
   userId: string,
   fn: (session: BeloSession) => Promise<T>,
 ): Promise<T> {
+  if (await isDemoUser(userId)) throw new DemoBlockedError();
   const session = await openBeloSession(userId);
   try {
     return await fn(session);

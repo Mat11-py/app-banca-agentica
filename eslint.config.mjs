@@ -54,6 +54,13 @@ const eslintConfig = defineConfig([
       "no-restricted-imports": "off",
     },
   },
+  {
+    // Las pruebas verifican justamente que beloWrite no se use fuera del executor.
+    files: ["tests/**/*.ts"],
+    rules: {
+      "no-restricted-imports": "off",
+    },
+  },
   globalIgnores([
     ".next/**",
     "out/**",

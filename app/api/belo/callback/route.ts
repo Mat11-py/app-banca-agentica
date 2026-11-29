@@ -118,7 +118,7 @@ async function finishCallback(
     await session.close();
 
     const token = await createSessionToken({ userId });
-    const res = NextResponse.redirect(`${appBase()}/inicio`);
+    const res = NextResponse.redirect(`${appBase()}/caja`);
     res.cookies.set(SESSION_COOKIE, token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
