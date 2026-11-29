@@ -185,3 +185,11 @@ La caja de la agencia usa **USDT**, no USD. `DEFAULT_RULES`, el seed y los colab
 ---
 ## Perfeccionamiento 30X
 Tres funciones (Caja, Pagos, Actividad); modo demo con adaptador simulado; correcciones H1-H10 (ver INFORME_FINAL_PERFECCIONAMIENTO_MVP_30X_BELO.md). Migración 0002 pendiente de aplicar en Supabase real.
+
+## Despliegue: migraciones automáticas — 2026-11-29
+- Síntoma en producción: «Probar demo» respondía 500 en `/api/demo/start`. La base de Supabase solo tenía `0001`; la app ya usaba `users.is_demo`, `demo_state` y las tablas de 0002–0005. `scripts/apply-migration.mjs` solo aplicaba `0001`.
+- `scripts/migrate.mjs` aplica las migraciones pendientes en orden, en una transacción con candado, y las registra en `public.schema_migrations`. En una base creada antes (solo 0001), marca 0001 sin reejecutarla.
+- `pnpm build` lo ejecuta antes de `next build`, pero solo toca la base en despliegues de producción de Vercel (`VERCEL_ENV=production`, con `POSTGRES_URL_NON_POOLING` de la integración). Previews y builds locales lo omiten. Si una migración falla, el build se detiene y queda en línea el despliegue anterior.
+- A mano: `pnpm db:migrate`.
+- `getSupabase` acepta `SUPABASE_SECRET_KEY` (claves nuevas que sincroniza la integración) si falta `SUPABASE_SERVICE_ROLE_KEY`.
+- `vercel.json`: funciones en `gru1` (misma región que la base) y `buildCommand` fijo.

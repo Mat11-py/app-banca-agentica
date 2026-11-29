@@ -55,6 +55,13 @@ Seed opcional (belotags por env, nunca en código):
 DEMO_USER_ID=... DEMO_TEAM='[{"name":"Ana","belotag":"@ana","amount":"1.00"}]' pnpm seed:demo
 ```
 
+## Despliegue en Vercel
+
+- Cada despliegue de **producción** aplica las migraciones pendientes de `supabase/migrations` antes de compilar (`scripts/migrate.mjs`, usa `POSTGRES_URL_NON_POOLING` de la integración de Supabase). Si una falla, el build se detiene y sigue en línea el despliegue anterior. Previews y builds locales no tocan la base.
+- A mano: `pnpm db:migrate` (lee `.env.local` si existe).
+- Variables mínimas en Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` o `SUPABASE_SECRET_KEY`, `POSTGRES_URL_NON_POOLING`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`, `CRON_SECRET`. Opcionales: `GROQ_API_KEY`, `GROQ_MODEL`, `BELO_MCP_URL`, `NEXT_PUBLIC_APP_URL`.
+- Las funciones corren en `gru1` (São Paulo), la misma región que la base.
+
 ## Batería de pruebas
 
 `pnpm test` — reglas (10/10), máquina de estados de pagos, money, allocations.
