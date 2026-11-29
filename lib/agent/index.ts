@@ -19,6 +19,9 @@ import {
 import { writeAudit } from "@/lib/db/queries";
 import type { PaymentView } from "@/lib/engine/present";
 import { getGroq, groqModel } from "@/lib/llm/groq";
+import { getActiveProject, listMembers } from "@/lib/project/queries";
+import { looksLikeReport } from "@/lib/project/report";
+import { blockedReply, detectInjection } from "@/lib/security/injection";
 
 export type AgentMessage = { role: "user" | "assistant"; content: string };
 
@@ -26,12 +29,24 @@ export type AgentReply = {
   text: string;
   payments: PaymentView[];
   clarification: Clarification | null;
-  /** Hubo cambios que la pantalla debe recargar (propuestas, corrida). */
+  /** Hubo cambios que la pantalla debe recargar (propuestas, corrida, plan). */
   changed: boolean;
+  /** Plan de liquidación que quedó para revisión. */
+  settlementId: string | null;
+  /** La instrucción se bloqueó antes de llegar a cualquier herramienta. */
+  blocked: { motive: string } | null;
 };
 
 const HELP =
-  "Puedo organizar tus ingresos, preparar la corrida de pagos, preparar un pago a una persona de tu equipo (por ejemplo: «Paga 300 USDT a Ana por sus honorarios») o resumir tu caja. Nunca envío dinero: tú autorizas.";
+  "Puedo organizar tus ingresos, preparar la corrida de pagos, preparar un pago a una persona de tu equipo (por ejemplo: «Paga 300 USDT a Ana por sus honorarios»), liquidar el reporte de tu equipo o resumir tu caja. Nunca envío dinero: tú autorizas.";
+
+/** ¿El mensaje es un reporte del equipo del proyecto activo? */
+async function isProjectReport(userId: string, text: string): Promise<boolean> {
+  const project = await getActiveProject(userId).catch(() => null);
+  if (!project) return false;
+  const members = await listMembers(userId, project.id).catch(() => []);
+  return looksLikeReport(text, members);
+}
 
 const TOOL_DEFS = [
   {
@@ -129,7 +144,26 @@ export async function runAgent(input: {
   const { userId, messages, answerTo } = input;
   const last = messages[messages.length - 1]?.content.trim() ?? "";
   if (!last) {
-    return { text: HELP, payments: [], clarification: null, changed: false };
+    return { text: HELP, payments: [], clarification: null, changed: false, settlementId: null, blocked: null };
+  }
+
+  // Filtro determinístico ANTES de cualquier modelo o herramienta.
+  const check = detectInjection(last, { mode: "chat" });
+  if (check.blocked && check.motive) {
+    await writeAudit({
+      userId,
+      actor: "agent",
+      action: "agent.injection_blocked",
+      payload: { preview: last.slice(0, 160), motive: check.motive },
+    }).catch(() => undefined);
+    return {
+      text: blockedReply(check),
+      payments: [],
+      clarification: null,
+      changed: false,
+      settlementId: null,
+      blocked: { motive: check.motive },
+    };
   }
 
   const prefix: string[] = [];
@@ -154,6 +188,9 @@ export async function runAgent(input: {
         args: { ...answerTo.args, [answerTo.field]: last.slice(0, 120) },
       },
     ];
+  } else if (await isProjectReport(userId, last)) {
+    // Un reporte del equipo se liquida: lo decide el código, no el modelo.
+    plan = [{ tool: "prepare_settlement", args: { report: last.slice(0, 2000) } }];
   } else {
     plan = (await planWithModel(messages)) ?? planFromText(last);
     if (plan.length === 0) plan = planFromText(last);
@@ -165,6 +202,8 @@ export async function runAgent(input: {
       payments: [],
       clarification: null,
       changed: false,
+      settlementId: null,
+      blocked: null,
     };
   }
 
@@ -178,12 +217,15 @@ export async function runAgent(input: {
   const payments = results.flatMap((r) => r.payments ?? []);
   const clarification = results.find((r) => r.clarification)?.clarification ?? null;
   const changed = results.some((r) =>
-    ["propose_distribution", "prepare_payroll_run", "propose_payment"].includes(r.tool),
+    ["propose_distribution", "prepare_payroll_run", "propose_payment", "prepare_settlement"].includes(r.tool),
   );
+  const motive = results.find((r) => r.motive)?.motive ?? null;
   return {
     text: [...prefix, ...results.map((r) => r.text)].join(" "),
     payments,
     clarification,
     changed,
+    settlementId: results.find((r) => r.settlementId)?.settlementId ?? null,
+    blocked: motive ? { motive } : null,
   };
 }

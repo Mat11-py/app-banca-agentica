@@ -1,8 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AgentBox } from "@/components/caja/AgentBox";
 import { ObligationsPanel } from "@/components/caja/ObligationsPanel";
 import { RulesPanel } from "@/components/caja/RulesPanel";
 import {
@@ -25,12 +25,14 @@ export function CajaClient({
   agencyName,
   signals,
   suggestions,
+  project,
 }: {
   data: CajaData;
   demo: boolean;
   agencyName: string | null;
   signals: Signal[];
   suggestions: RuleSuggestion[];
+  project: { name: string; clientName: string } | null;
 }) {
   const router = useRouter();
   const [panel, setPanel] = useState<PanelId>(null);
@@ -57,21 +59,13 @@ export function CajaClient({
     }
   }
 
-  const prompts = demo
-    ? [
-        "Organiza los ingresos y prepara los pagos de este mes",
-        "Paga 300 USDT a Ana por sus honorarios",
-        "Paga 3000 USDT a Bruno",
-      ]
-    : [
-        "Organiza los ingresos y prepara los pagos de este mes",
-        "¿Cuánto tengo disponible?",
-      ];
-
   const incomeTotal = cash?.ingresos ?? "0.00";
 
   return (
     <div className="flex flex-col gap-10">
+      <Link href="/proyecto" className="link-quiet -mb-6 w-fit text-sm">
+        {project ? `${project.name} — ${project.clientName} · ` : ""}Perfil del proyecto
+      </Link>
       <section className="rise-in flex flex-col gap-6">
         <div>
           <p className="label-muted">
@@ -210,8 +204,6 @@ export function CajaClient({
           </div>
         </section>
       ))}
-
-      <AgentBox demo={demo} suggestions={prompts} />
 
       {error ? (
         <p role="alert" className="notice" data-tone="danger">

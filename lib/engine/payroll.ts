@@ -22,6 +22,7 @@ import {
 } from "@/lib/engine/executor";
 import { LOCKED_STATES, type PaymentState } from "@/lib/engine/payments";
 import { d } from "@/lib/money";
+import { nonFixedMemberIds } from "@/lib/project/state";
 import { limaPeriod } from "@/lib/time";
 
 type Row = Record<string, unknown>;
@@ -80,7 +81,11 @@ export async function quoteIfReady(userId: string, payment: Row): Promise<Row> {
 
 export async function preparePayrollRun(userId: string, period = limaPeriod()) {
   const rules = await loadRules(userId);
-  const collaborators = (await listCollaborators(userId)).filter((c) => c.active);
+  // Quien cobra por entregable u hora se liquida con un reporte, no con la corrida fija.
+  const byReport = await nonFixedMemberIds(userId);
+  const collaborators = (await listCollaborators(userId)).filter(
+    (c) => c.active && !byReport.has(c.id),
+  );
   const run = await getOrCreatePayrollRun(userId, period);
 
   const payments: Row[] = [];
@@ -150,8 +155,19 @@ export async function resolveException(input: {
     if (!collaborator || !collaborator.active) {
       throw new PaymentError("Esa persona ya no está en tu equipo registrado.");
     }
+    // En una liquidación, «lo pactado» es el importe del contrato de esa línea.
+    let agreed = d(String(collaborator.agreed_amount)).toFixed(2);
+    if (payment.settlement_line_id) {
+      if (payment.contract_amount === null || payment.contract_amount === undefined) {
+        throw new PaymentError(
+          "Este pago no tiene un importe pactado: autorízalo como excepción o recházalo.",
+          "No se movió dinero.",
+        );
+      }
+      agreed = d(String(payment.contract_amount)).toFixed(2);
+    }
     const reset = await claimPaymentState(userId, paymentId, "NEEDS_EXCEPTION", {
-      amount: d(String(collaborator.agreed_amount)).toFixed(2),
+      amount: agreed,
       exception_approved_at: null,
     });
     if (!reset) throw new PaymentError("El pago cambió; vuelve a revisarlo.");
@@ -160,7 +176,7 @@ export async function resolveException(input: {
       actor: "user",
       action: "payment.amount_reset_to_agreed",
       entityId: paymentId,
-      payload: { amount: d(String(collaborator.agreed_amount)).toFixed(2) },
+      payload: { amount: agreed },
     });
     const evaluation = await evaluateStoredPayment(userId, reset, { rules });
     if (evaluation.decision !== "ALLOW") {

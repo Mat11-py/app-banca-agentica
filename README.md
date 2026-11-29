@@ -21,6 +21,13 @@ Agencias de 2–24 personas que cobran en dólares y pagan a un equipo en varios
 2. **Control humano** — preview → aprobación en la app → confirm en Belo. El LLM nunca llama tools de Belo ni confirma.
 3. **Transparencia** — recibos, audit_log, mensajes en 3 partes (si se movió dinero, causa, qué hacer).
 
+## Perfil del proyecto y liquidación
+
+- **Perfil del proyecto** (`/proyecto`, acceso desde Caja): cuánto se cobró, cuánto puedes gastar, margen, reserva fiscal y qué necesita tu decisión; equipo con su modalidad y política financiera en frases.
+- **Conversador en Pagos**: pega el reporte del equipo («Sofía cerró su mes fijo, Ana entregó el diseño UX…») y arma un plan de liquidación auditado por código (Listo / Requiere aprobación / Bloqueado). Aceptarlo prepara pagos que siguen el flujo normal de autorización.
+- **Project Ledger**: relaciona movimientos de Belo con el proyecto; propone, nunca asigna solo lo dudoso.
+- Detalle y evidencia: [INFORME_PERFIL_FINANCIERO_PROYECTOS.md](INFORME_PERFIL_FINANCIERO_PROYECTOS.md).
+
 ## Qué es real
 
 - OAuth Belo por usuario, saldos y movimientos reales.

@@ -9,7 +9,7 @@ export default async function LiquidezPage() {
   const ctx = await requireContext();
   const data = await loadLiquidityPage(ctx.userId);
   return (
-    <AppFrame ctx={ctx} demoLabel="DEMO — DATOS SIMULADOS">
+    <AppFrame ctx={ctx}>
       <LiquidezClient data={data} canPay={ctx.canPay} />
     </AppFrame>
   );

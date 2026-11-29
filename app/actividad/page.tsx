@@ -28,22 +28,36 @@ export default async function ActividadPage() {
     message: null,
   }));
 
-  // Solicitudes del agente que el sistema bloqueó antes de crear un pago.
+  // Solicitudes que el sistema bloqueó antes de crear un pago (incluidas las inyecciones).
+  const BLOCKED_ACTIONS = new Set([
+    "agent.proposal_blocked",
+    "agent.injection_blocked",
+    "settlement.injection_blocked",
+  ]);
   const blockedRequests: ActivityItem[] = audit
-    .filter((e) => e.action === "agent.proposal_blocked")
+    .filter((e) => BLOCKED_ACTIONS.has(String(e.action)))
     .map((e) => {
-      const payload = (e.payload ?? {}) as { message?: string; request?: string };
+      const payload = (e.payload ?? {}) as {
+        message?: string;
+        request?: string;
+        preview?: string;
+        motive?: string;
+      };
+      const injection = e.action !== "agent.proposal_blocked";
+      const request = payload.request ?? payload.preview;
       return {
         id: `audit-${e.id}`,
         kind: "request" as const,
-        recipient: "Solicitud bloqueada",
-        concept: payload.request ? `«${payload.request}»` : "Solicitud del agente",
+        recipient: injection ? "Operación bloqueada" : "Solicitud bloqueada",
+        concept: request ? `«${request}»` : "Solicitud del agente",
         amount: null,
         currency: null,
         state: "BLOCKED",
         bucket: "blocked" as const,
         at: String(e.created_at ?? ""),
-        message: payload.message ?? "El sistema bloqueó esta solicitud. No se movió dinero.",
+        message: injection
+          ? `Operación bloqueada. Motivo: «${payload.motive ?? "La instrucción intenta modificar las reglas"}». No se movió dinero.`
+          : (payload.message ?? "El sistema bloqueó esta solicitud. No se movió dinero."),
       };
     });
 

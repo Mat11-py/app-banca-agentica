@@ -29,6 +29,16 @@ export function resetMemoryStore() {
   g[globalKey] = { tables: {}, seq: 0 };
 }
 
+/** Tablas del perfil por proyecto (migración 0006). */
+const PROJECT_TABLES = [
+  "projects",
+  "project_members",
+  "project_policies",
+  "project_ledger",
+  "settlements",
+  "settlement_lines",
+];
+
 const UUID_TABLES = new Set([
   "users",
   "treasury_rules",
@@ -41,6 +51,7 @@ const UUID_TABLES = new Set([
   "fx_obligations",
   "fx_conversions",
   "yield_moves",
+  ...PROJECT_TABLES,
 ]);
 const SERIAL_TABLES = new Set(["audit_log", "fx_snapshots", "chat_messages", "rate_events"]);
 const CREATED_AT_TABLES = new Set([
@@ -58,6 +69,7 @@ const CREATED_AT_TABLES = new Set([
   "fx_obligations",
   "fx_conversions",
   "yield_moves",
+  ...PROJECT_TABLES,
 ]);
 const NUMERIC_COLUMNS = new Set([
   "amount",
@@ -66,6 +78,10 @@ const NUMERIC_COLUMNS = new Set([
   "to_amount",
   "effective_rate",
   "fee_amount",
+  "budget_amount",
+  "rate_amount",
+  "target_margin_pct",
+  "contract_amount",
 ]);
 
 /** Índices únicos parciales (mismas condiciones que en las migraciones). */
@@ -84,7 +100,38 @@ const UNIQUE: Record<string, string[][]> = {
   demo_state: [["user_id"]],
   liquidity_settings: [["user_id"]],
   distribution_proposals: [["user_id", "source_transaction_id"]],
+  project_members: [["project_id", "collaborator_id"]],
+  project_ledger: [["user_id", "belo_tx_id"]],
+  settlement_lines: [["settlement_id", "position"]],
 };
+
+/**
+ * Índices únicos parciales de 0006: [tabla, nombre, condición de la fila, columnas].
+ * Misma semántica que en Postgres (probado en migrations.pg.test.ts).
+ */
+const PARTIAL_UNIQUE: Array<[string, string, (r: Row) => boolean, string[]]> = [
+  ["projects", "projects_one_active_per_user", (r) => r.status === "active", ["user_id"]],
+  ["project_policies", "project_policies_one_active", (r) => r.status === "active", ["project_id"]],
+  [
+    "project_policies",
+    "project_policies_version",
+    (r) => r.version !== null && r.version !== undefined,
+    ["project_id", "version"],
+  ],
+  ["settlements", "settlements_one_draft_per_project", (r) => r.status === "draft", ["project_id"]],
+  [
+    "settlement_lines",
+    "settlement_lines_one_claim",
+    (r) => r.claim_status === "claimed" && r.claim_key !== null && r.claim_key !== undefined,
+    ["project_id", "claim_key"],
+  ],
+  [
+    "payments",
+    "payments_one_per_settlement_line",
+    (r) => r.settlement_line_id !== null && r.settlement_line_id !== undefined,
+    ["settlement_line_id"],
+  ],
+];
 
 const PRIMARY: Record<string, string[]> = {
   oauth_clients: ["id"],
@@ -131,6 +178,29 @@ function withDefaults(name: string, input: Row): Row {
   if (name === "belo_connections") {
     if (row.status === undefined) row.status = "connected";
     if (row.scopes_ok === undefined) row.scopes_ok = false;
+  }
+  if (name === "projects") {
+    if (row.status === undefined) row.status = "active";
+    if (row.currency === undefined) row.currency = "USDT";
+    if (row.updated_at === undefined) row.updated_at = now;
+  }
+  if (name === "project_members" && row.deliverables === undefined) row.deliverables = [];
+  if (name === "project_policies") {
+    if (row.status === undefined) row.status = "draft";
+    if (row.version === undefined) row.version = null;
+    if (row.answers === undefined) row.answers = {};
+    if (row.assumptions === undefined) row.assumptions = [];
+  }
+  if (name === "settlements") {
+    if (row.status === undefined) row.status = "draft";
+    for (const [key, value] of [["items", []], ["answers", {}], ["pending", []], ["flags", []]] as const) {
+      if (row[key] === undefined) row[key] = structuredClone(value);
+    }
+  }
+  if (name === "settlement_lines") {
+    if (row.claim_status === undefined) row.claim_status = "open";
+    if (row.reasons === undefined) row.reasons = [];
+    if (row.calc === undefined) row.calc = {};
   }
   return row;
 }
@@ -180,6 +250,15 @@ function violatesUnique(name: string, row: Row, ignore?: Row): DbError | null {
     );
     if (dup) {
       return { code: "23505", message: "duplicate key value violates unique index yield_moves_one_active_per_direction" };
+    }
+  }
+  for (const [tableName, index, applies, keys] of PARTIAL_UNIQUE) {
+    if (tableName !== name || !applies(row)) continue;
+    const dup = rows.some(
+      (r) => r !== ignore && applies(r) && keys.every((k) => r[k] === row[k]),
+    );
+    if (dup) {
+      return { code: "23505", message: `duplicate key value violates unique index ${index}` };
     }
   }
   if (name === "payments" && row.kind === "payroll") {
@@ -386,6 +465,12 @@ class Query implements PromiseLike<Result> {
         return { data: null, error: { message: "audit_log es de solo inserción" } };
       }
       const found = this.matching();
+      if (this.name === "project_ledger" && found.some((r) => r.assignment_status === "confirmed")) {
+        return {
+          data: null,
+          error: { message: "project_ledger: una asignación confirmada no se modifica" },
+        };
+      }
       for (const row of found) {
         const next = { ...row, ...(this.payload as Row) };
         const err = violatesUnique(this.name, next, row);

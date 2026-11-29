@@ -81,6 +81,9 @@ export function planFromText(text: string): PlannedCall[] {
   if (wantsPayroll) calls.push({ tool: "prepare_payroll_run", args: {} });
   if (calls.length > 0) return calls;
 
+  if (/\b(proyecto|margen|perfil)\b/i.test(t)) {
+    return [{ tool: "get_project_summary", args: {} }];
+  }
   if (/\b(resumen|caja|saldo|disponible|cu[aá]nto|liquidez)\b/i.test(t)) {
     return [{ tool: "get_cash_summary", args: {} }];
   }

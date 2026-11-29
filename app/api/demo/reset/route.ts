@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDemoUser } from "@/lib/db/queries";
-import { createDemoWorld } from "@/lib/demo/seed";
+import { createProjectDemoWorld } from "@/lib/demo/project-seed";
 import { carryDemoOnboarding } from "@/lib/onboarding";
 import { fail, guardMutation } from "@/lib/security/guard";
 import { setSessionCookie } from "@/lib/session";
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   if (!(await isDemoUser(guard.session.userId))) {
     return fail("Esta acción es solo del modo demo.", 403);
   }
-  const userId = await createDemoWorld();
+  const userId = await createProjectDemoWorld();
   // La demo nueva hereda que ya viste la bienvenida.
   await carryDemoOnboarding(guard.session.userId, userId).catch(() => undefined);
   await setSessionCookie(userId);

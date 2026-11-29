@@ -302,6 +302,10 @@ describe("chat por API", () => {
 });
 
 describe("modo demo", () => {
+  // La demo en vivo es el escenario «Portal Web — Acme Corp»: cobro de 10.000,
+  // 650,25 pagados a Mateo y 200 de hosting externo; sobres 60/15/10.
+  const PROJECT_DEMO_CASH = { saldo: "9149.75", reservas: "2500.00", compromisos: "400.00", disponible: "6249.75" };
+
   it("«Explorar demo» crea un escenario nuevo con datos sintéticos y abre sesión", async () => {
     session.userId = null;
     const res = await demoStart(req("/api/demo/start"));
@@ -309,7 +313,7 @@ describe("modo demo", () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/caja");
     expect(session.userId).toBeTruthy();
     const cash = (await loadCash(session.userId!)).cash!;
-    expect(cash).toMatchObject({ saldo: "5000.00", reservas: "1500.00", compromisos: "1000.00", disponible: "2500.00" });
+    expect(cash).toMatchObject(PROJECT_DEMO_CASH);
   });
 
   it("«Reiniciar demo» restaura exactamente el escenario inicial y deja el anterior intacto", async () => {
@@ -324,7 +328,7 @@ describe("modo demo", () => {
     expect(res.status).toBe(200);
     expect(session.userId).not.toBe(first);
     const cash = (await loadCash(session.userId!)).cash!;
-    expect(cash).toMatchObject({ saldo: "5000.00", reservas: "1500.00", compromisos: "1000.00", disponible: "2500.00", corridaReservada: "0.00" });
+    expect(cash).toMatchObject({ ...PROJECT_DEMO_CASH, corridaReservada: "0.00" });
     const list = await body(await listPayments(req("/api/payments", { method: "GET" })));
     expect(list.payments).toEqual([]);
     expect(await listDistributionProposals(session.userId!, "proposed")).toHaveLength(0);

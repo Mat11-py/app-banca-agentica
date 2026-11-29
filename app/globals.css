@@ -637,6 +637,19 @@
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent);
     outline: none;
   }
+  /* Misma apariencia en una línea; crece al pegar un reporte. */
+  textarea.agent-input {
+    display: block;
+    resize: none;
+    min-height: 3.25rem;
+    padding-top: 0.875rem;
+    padding-bottom: 0.875rem;
+    line-height: 1.5;
+    overflow-y: auto;
+  }
+  textarea.agent-input[data-multiline="true"] {
+    border-radius: 22px;
+  }
 }
 
 /* ---- Bienvenida (onboarding) ---- */

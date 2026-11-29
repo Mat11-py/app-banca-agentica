@@ -190,6 +190,103 @@ describe("migraciones en Postgres", () => {
   });
 });
 
+describe("migración 0006: perfil por proyecto", () => {
+  async function projectFor(userId: string) {
+    const p = await db.query<{ id: string }>(
+      "insert into projects (user_id, name, client_name, budget_amount, target_margin_pct) values ($1, 'Portal', 'Acme', 10000, 30) returning id",
+      [userId],
+    );
+    return p.rows[0].id;
+  }
+
+  it("un solo proyecto activo y una sola política activa; las versiones no se repiten", async () => {
+    const ids = await seed();
+    const project = await projectFor(ids.userId);
+    await expect(projectFor(ids.userId)).rejects.toThrow(/projects_one_active_per_user/);
+    const policy = (version: number | null, status: string) =>
+      db.query(
+        "insert into project_policies (user_id, project_id, version, raw_text, policy, content_hash, status) values ($1, $2, $3, 't', '{}', 'h', $4)",
+        [ids.userId, project, version, status],
+      );
+    await policy(1, "active");
+    await policy(null, "draft");
+    await policy(null, "draft");
+    await expect(policy(2, "active")).rejects.toThrow(/project_policies_one_active/);
+    await expect(policy(1, "superseded")).rejects.toThrow(/project_policies_version/);
+  });
+
+  it("ledger: una fila por movimiento y una asignación confirmada no se modifica", async () => {
+    const ids = await seed();
+    const project = await projectFor(ids.userId);
+    const insert = (tx: string, status: string) =>
+      db.query<{ id: string }>(
+        `insert into project_ledger (user_id, belo_tx_id, project_id, category, direction, amount, currency, assignment_source, assignment_status)
+         values ($1, $2, $3, 'INCOME', 'in', 1000, 'USDT', 'client_match', $4) returning id`,
+        [ids.userId, tx, project, status],
+      );
+    const proposed = await insert("tx-1", "proposed");
+    await expect(insert("tx-1", "proposed")).rejects.toThrow(/duplicate key/);
+    await db.query("update project_ledger set assignment_status = 'confirmed' where id = $1", [proposed.rows[0].id]);
+    await expect(
+      db.query("update project_ledger set category = 'TAX_RESERVE' where id = $1", [proposed.rows[0].id]),
+    ).rejects.toThrow(/confirmada no se modifica/);
+    await expect(insert("tx-2", "inventado")).rejects.toThrow(/check/);
+  });
+
+  it("un entregable solo puede estar reclamado por una línea, y un pago por línea", async () => {
+    const ids = await seed();
+    const project = await projectFor(ids.userId);
+    const settlement = async () =>
+      (
+        await db.query<{ id: string }>(
+          `insert into settlements (user_id, project_id, status, report_excerpt, extraction_source, impact, content_hash)
+           values ($1, $2, 'accepted', 'r', 'rules', '{}', 'h') returning id`,
+          [ids.userId, project],
+        )
+      ).rows[0].id;
+    const line = (settlementId: string, claim: string) =>
+      db.query<{ id: string }>(
+        `insert into settlement_lines (user_id, settlement_id, project_id, position, kind, label, concept, amount, currency, status, evaluation, claim_key, claim_status)
+         values ($1, $2, $3, 1, 'deliverable', 'Ana', 'Diseño', 1200, 'USDT', 'READY', 'Según entregable', 'deliverable:x', $4) returning id`,
+        [ids.userId, settlementId, project, claim],
+      );
+    const a = await line(await settlement(), "claimed");
+    await line(await settlement(), "open");
+    await expect(line(await settlement(), "claimed")).rejects.toThrow(/settlement_lines_one_claim/);
+    // Un solo borrador por proyecto.
+    const draft = () =>
+      db.query(
+        `insert into settlements (user_id, project_id, status, report_excerpt, extraction_source, impact, content_hash)
+         values ($1, $2, 'draft', 'r', 'rules', '{}', 'h')`,
+        [ids.userId, project],
+      );
+    await draft();
+    await expect(draft()).rejects.toThrow(/settlements_one_draft_per_project/);
+    // Un pago por línea.
+    const pay = await payment(ids, "adhoc");
+    await db.query("update payments set settlement_line_id = $1 where id = $2", [a.rows[0].id, pay]);
+    const other = await payment(ids, "adhoc");
+    await expect(
+      db.query("update payments set settlement_line_id = $1 where id = $2", [a.rows[0].id, other]),
+    ).rejects.toThrow(/payments_one_per_settlement_line/);
+  });
+
+  it("borrar un usuario demo sigue borrando todo, incluido su ledger confirmado", async () => {
+    const ids = await seed();
+    const project = await projectFor(ids.userId);
+    await db.query(
+      `insert into project_ledger (user_id, belo_tx_id, project_id, category, direction, amount, currency, assignment_source, assignment_status)
+       values ($1, 'tx-c', $2, 'INCOME', 'in', 1000, 'USDT', 'user', 'confirmed')`,
+      [ids.userId, project],
+    );
+    await db.query("delete from users where id = $1", [ids.userId]);
+    for (const table of ["projects", "project_ledger", "settlements", "settlement_lines", "project_policies"]) {
+      const n = await db.query<{ n: number }>(`select count(*)::int as n from ${table}`);
+      expect(n.rows[0].n, table).toBe(0);
+    }
+  });
+});
+
 describe("migración 0005: bienvenida", () => {
   it("las cuentas que ya existían no la ven; las nuevas y las demo sí", async () => {
     const pg = new PGlite();

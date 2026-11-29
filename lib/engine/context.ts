@@ -28,6 +28,7 @@ import {
 } from "@/lib/engine/rules";
 import { RulesSchema, type Rules } from "@/lib/engine/rules.schema";
 import { add, d } from "@/lib/money";
+import { settlementGuard } from "@/lib/project/guard";
 import { isInLimaPeriod, limaPeriod } from "@/lib/time";
 
 export const BASE_CURRENCY = "USDT";
@@ -212,13 +213,14 @@ export async function evaluateStoredPayment(
     availableToDistribute = data.cash ? data.cash.disponibleTrasCorrida : null;
   }
 
+  const fromSettlement = Boolean(payment.settlement_line_id);
   const result = evaluatePayment(
     {
       amount: d(s(payment.amount)).toFixed(2),
       currency,
       address: s(payment.address),
       addressType: s(payment.address_type),
-      kind: "payroll",
+      kind: fromSettlement && payment.kind === "adhoc" ? "settlement" : "payroll",
       origin: payment.kind === "adhoc" ? "adhoc" : "payroll",
       collaboratorId: payment.collaborator_id ? s(payment.collaborator_id) : null,
       paymentId: s(payment.id),
@@ -249,6 +251,28 @@ export async function evaluateStoredPayment(
       availableToDistribute,
     },
   );
+
+  // Pago de una liquidación: la política del proyecto suma controles y nunca
+  // relaja las reglas de la cuenta. Gana la decisión más restrictiva.
+  const project = fromSettlement ? await settlementGuard(userId, payment) : null;
+  if (project) {
+    const rank = { ALLOW: 0, NEEDS_EXCEPTION: 1, BLOCK: 2 } as const;
+    const decision = rank[project.decision] > rank[result.decision] ? project.decision : result.decision;
+    const reasons =
+      decision === "ALLOW"
+        ? result.reasons
+        : [
+            ...(project.decision === "BLOCK" ? project.reasons : []),
+            ...(result.decision !== "ALLOW" ? result.reasons : []),
+            ...(project.decision === "NEEDS_EXCEPTION" ? project.reasons : []),
+          ];
+    return {
+      decision,
+      reasons,
+      rulesVersion: loaded.version,
+      rulesSource: loaded.source,
+    };
+  }
   return {
     ...result,
     rulesVersion: loaded.version,

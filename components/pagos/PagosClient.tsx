@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AgentBox, type AgentSuggestion } from "@/components/pagos/AgentBox";
+import { SettlementCard } from "@/components/pagos/SettlementCard";
 import { TeamPanel, type TeamMember } from "@/components/pagos/TeamPanel";
 import { Sheet } from "@/components/ui/Sheet";
 import {
@@ -10,6 +11,7 @@ import {
   paymentStateTone,
 } from "@/lib/engine/payment-labels";
 import type { PaymentView } from "@/lib/engine/present";
+import type { SettlementView } from "@/lib/project/settlement";
 import { add, formatMoney } from "@/lib/money";
 
 type Notice = { text: string; tone: "ok" | "warn" | "danger" | "info" };
@@ -34,11 +36,15 @@ export function PagosClient({
   team,
   demo,
   canPay,
+  plan,
+  suggestions,
 }: {
   initialPayments: PaymentView[];
   team: TeamMember[];
   demo: boolean;
   canPay: boolean;
+  plan: SettlementView | null;
+  suggestions: AgentSuggestion[];
 }) {
   const [payments, setPayments] = useState(initialPayments);
   const [busy, setBusy] = useState<string | null>(null);
@@ -183,7 +189,7 @@ export function PagosClient({
           <h1 className="page-title">Pagos</h1>
           <p className="page-lede mt-1">
             {empty
-              ? `${activeTeam.length} ${activeTeam.length === 1 ? "persona" : "personas"} en tu equipo. Prepara la corrida del mes.`
+              ? `${activeTeam.length} ${activeTeam.length === 1 ? "persona" : "personas"} en tu equipo. Pídele tus pagos al agente, pega el reporte del equipo o prepara la corrida del mes.`
               : "Revisa cada pago antes de autorizar. Nada se envía sin tu aprobación."}
           </p>
         </div>
@@ -202,6 +208,20 @@ export function PagosClient({
           </button>
         </div>
       </header>
+
+      <AgentBox demo={demo} suggestions={suggestions} onChanged={() => void reload()} />
+
+      {plan ? (
+        <SettlementCard
+          key={plan.id}
+          plan={plan}
+          demo={demo}
+          onAccepted={(text) => {
+            setNotice({ text, tone: "info" });
+            void reload();
+          }}
+        />
+      ) : null}
 
       {!canPay ? (
         <div className="notice" data-tone="warn" role="status">
@@ -222,12 +242,11 @@ export function PagosClient({
       ) : null}
 
       {empty ? (
-        <p className="surface px-5 py-10 text-center text-sm text-muted-foreground">
-          Aún no hay pagos preparados. El agente también puede prepararlos desde{" "}
-          <Link href="/caja" className="link-quiet">Caja</Link>.
+        <p id="pagos-lista" className="surface scroll-mt-24 px-5 py-10 text-center text-sm text-muted-foreground">
+          Aún no hay pagos preparados. Pídeselos al agente o pega arriba el reporte de tu equipo.
         </p>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul id="pagos-lista" className="flex scroll-mt-24 flex-col gap-4">
           {payments.map((p) => (
             <li key={p.id} className="surface-raise rise-in p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -304,10 +323,13 @@ export function PagosClient({
 
                 {p.state === "NEEDS_EXCEPTION" ? (
                   <>
-                    <button type="button" className="btn-secondary btn-sm" disabled={busy !== null}
-                      onClick={() => void decide("/api/payroll/exception", { paymentId: p.id, action: "pay_agreed" }, `ex-${p.id}`)}>
-                      Pagar solo lo pactado
-                    </button>
+                    {!p.settlementLineId ||
+                    (p.contractAmount !== null && Number(p.amount) > Number(p.contractAmount)) ? (
+                      <button type="button" className="btn-secondary btn-sm" disabled={busy !== null}
+                        onClick={() => void decide("/api/payroll/exception", { paymentId: p.id, action: "pay_agreed" }, `ex-${p.id}`)}>
+                        Pagar solo lo pactado
+                      </button>
+                    ) : null}
                     <button type="button" className="btn-quiet-warn btn-sm" disabled={busy !== null}
                       onClick={() => void decide("/api/payroll/exception", { paymentId: p.id, action: "approve" }, `ex-${p.id}`)}>
                       Autorizar excepción

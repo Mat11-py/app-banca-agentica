@@ -11,13 +11,17 @@ import { presentPayment, type PaymentView } from "@/lib/engine/present";
 import { proposePayment } from "@/lib/engine/propose";
 import { syncNow } from "@/lib/engine/sync";
 import { d, formatMoney } from "@/lib/money";
+import { prepareSettlement, readAnswers } from "@/lib/project/settlement";
+import { projectSummaryText } from "@/lib/project/view";
 
 export type ToolName =
   | "get_cash_summary"
   | "propose_distribution"
   | "prepare_payroll_run"
   | "propose_payment"
-  | "draft_rule_change";
+  | "draft_rule_change"
+  | "prepare_settlement"
+  | "get_project_summary";
 
 export type ToolArgs = Record<string, unknown>;
 
@@ -36,6 +40,10 @@ export type ToolResult = {
   payments?: PaymentView[];
   clarification?: Clarification;
   proposals?: number;
+  /** Plan de liquidación preparado (queda para revisión en Pagos). */
+  settlementId?: string;
+  /** Motivo si el sistema bloqueó la instrucción. */
+  motive?: string;
 };
 
 const SUGGESTION_NOTE =
@@ -194,6 +202,44 @@ export async function runTool(
           status: "ok",
           text: "No cambio tus reglas por mi cuenta. Abre Reglas en Caja, escribe el cambio y confírmalo tú.",
         };
+
+      case "prepare_settlement": {
+        // El reporte es texto del usuario (no confiable): solo se lee como dato.
+        const report = typeof args.report === "string" ? args.report.slice(0, 2000) : requestText;
+        const answers = readAnswers(args);
+        const outcome = await prepareSettlement(userId, { report, answers });
+        if (outcome.status === "blocked") {
+          return { tool, status: "blocked", text: outcome.text, motive: outcome.motive };
+        }
+        if (outcome.status !== "prepared") {
+          return { tool, status: "ok", text: outcome.text };
+        }
+        const q = outcome.question;
+        return {
+          tool,
+          status: q ? "needs_clarification" : "ok",
+          text: outcome.text,
+          settlementId: outcome.settlementId,
+          clarification: q
+            ? {
+                tool,
+                args: { ...answers, report },
+                field: q.field,
+                question: q.question,
+                options: q.options,
+              }
+            : undefined,
+        };
+      }
+
+      case "get_project_summary": {
+        const text = await projectSummaryText(userId);
+        return {
+          tool,
+          status: "ok",
+          text: text ?? "Todavía no hay un proyecto activo. Configúralo en el Perfil del proyecto.",
+        };
+      }
     }
   } catch (err) {
     console.error("[agent/tool]", tool, err instanceof Error ? err.message : "error");

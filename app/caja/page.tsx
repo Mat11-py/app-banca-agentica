@@ -4,6 +4,7 @@ import { requireContext } from "@/lib/app-context";
 import { computeSuggestions, loadSignals } from "@/lib/agent/insights";
 import { loadCajaData } from "@/lib/engine/caja";
 import { syncNow } from "@/lib/engine/sync";
+import { loadProjectHeader } from "@/lib/project/view";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,10 @@ export default async function CajaPage() {
   await syncNow(ctx.userId).catch(() => undefined);
   const data = await loadCajaData(ctx.userId);
   // Avisos y sugerencias del agente: se calculan, no se aplican.
-  const [signals, suggestions] = await Promise.all([
+  const [signals, suggestions, project] = await Promise.all([
     loadSignals(ctx.userId, data).catch(() => []),
     computeSuggestions(ctx.userId).catch(() => []),
+    loadProjectHeader(ctx.userId),
   ]);
   return (
     <AppFrame ctx={ctx}>
@@ -25,6 +27,7 @@ export default async function CajaPage() {
         agencyName={ctx.agencyName}
         signals={signals}
         suggestions={suggestions}
+        project={project}
       />
     </AppFrame>
   );

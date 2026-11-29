@@ -12,6 +12,8 @@ import { getDemoState, saveDemoState } from "@/lib/db/queries";
 import { add, d, sub } from "@/lib/money";
 
 export const DEMO_FEE = "0.25";
+/** Comisiones sintéticas por red; las que no figuran usan DEMO_FEE. */
+export const DEMO_FEE_BY_TYPE: Record<string, string> = { TRON: "1.00" };
 const QUOTE_SECONDS = 300;
 
 type Money = { amount: string; currency: string };
@@ -159,7 +161,7 @@ function txView(tx: DemoTx) {
   };
 }
 
-const ADDRESS_TYPES = new Set(["BELOTAG", "CVU", "CBU", "ALIAS", "EMAIL", "USER"]);
+const ADDRESS_TYPES = new Set(["BELOTAG", "CVU", "CBU", "ALIAS", "EMAIL", "USER", "TRON"]);
 
 export const demoRead = {
   async getBalances(userId: string) {
@@ -194,6 +196,15 @@ export const demoRead = {
           minAmount: "1.00",
           maxAmount: "50000.00",
           fee: DEMO_FEE,
+          currency: input.currency,
+        },
+        {
+          // Billetera externa (destinatario sin BeloTag). Comisión sintética de red.
+          addressType: "TRON",
+          available: true,
+          minAmount: "5.00",
+          maxAmount: "50000.00",
+          fee: DEMO_FEE_BY_TYPE.TRON,
           currency: input.currency,
         },
       ],
@@ -249,7 +260,7 @@ export const demoWrite = {
       addressType: input.addressType,
       amount: input.quoteAmount,
       currency: input.currency,
-      fee: DEMO_FEE,
+      fee: DEMO_FEE_BY_TYPE[input.addressType] ?? DEMO_FEE,
       expiresAt: new Date(Date.now() + QUOTE_SECONDS * 1000).toISOString(),
     };
     state.quotes[id] = quote;

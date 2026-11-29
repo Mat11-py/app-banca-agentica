@@ -14,9 +14,12 @@ const AnswerTo = z
       "prepare_payroll_run",
       "propose_payment",
       "draft_rule_change",
+      "prepare_settlement",
     ]),
-    args: z.record(z.string(), z.unknown()),
-    field: z.string().max(40),
+    args: z
+      .record(z.string().max(60), z.unknown())
+      .refine((a) => JSON.stringify(a).length <= 4000, "Aclaración demasiado grande"),
+    field: z.string().max(60),
   })
   .nullable()
   .optional();

@@ -9,7 +9,12 @@ export type PaymentCandidate = {
   currency: string;
   address: string;
   addressType: string;
-  kind: "payroll" | "outside";
+  /**
+   * `settlement`: pago de una liquidación de proyecto. El monto frente a lo
+   * pactado y el umbral fuera de nómina los decide la auditoría del plan
+   * (revalidada en lib/project/guard.ts); el resto de las reglas aplica igual.
+   */
+  kind: "payroll" | "outside" | "settlement";
   collaboratorId?: string | null;
   /** Origen del pago: corrida de nómina o propuesta del agente. */
   origin?: "payroll" | "adhoc";

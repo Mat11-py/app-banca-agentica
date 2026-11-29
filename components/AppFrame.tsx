@@ -11,7 +11,7 @@ import type { AppContext } from "@/lib/app-context";
 export function AppFrame({
   ctx,
   children,
-  demoLabel = "DEMO — movimientos simulados",
+  demoLabel = "DEMO — DATOS Y OPERACIONES SIMULADOS",
 }: {
   ctx: AppContext;
   children: React.ReactNode;

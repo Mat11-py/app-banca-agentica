@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { d, formatMoney } from "@/lib/money";
+import { rulesSentences } from "@/lib/engine/rules-text";
 import type { Rules } from "@/lib/engine/rules.schema";
 
 type Interpreted = {
@@ -10,24 +10,6 @@ type Interpreted = {
   ambiguities?: string[];
   summaryCards?: Array<{ title: string; lines: string[] }>;
 };
-
-export function rulesSentences(rules: Rules): string[] {
-  const { payroll, taxes, operations } = rules.allocation;
-  const free = d("100").minus(d(payroll)).minus(d(taxes)).minus(d(operations)).toString();
-  const cap = rules.limits.monthlyOutflowCap;
-  return [
-    `Cada ingreso se reparte en ${payroll}% nómina, ${taxes}% impuestos, ${operations}% operación y ${free}% libre.`,
-    rules.destinations.onlyRegisteredCollaborators
-      ? "Solo se paga a personas de tu equipo registrado."
-      : "Se permite pagar a destinos fuera del equipo.",
-    rules.payroll.payAgreedAmountOnly
-      ? "Un pago por encima de lo pactado necesita tu permiso."
-      : "Se permiten importes distintos a lo pactado.",
-    cap
-      ? `Presupuesto mensual de pagos: ${formatMoney(cap.amount, cap.currency)}. Un pago que lo exceda se bloquea.`
-      : "Sin presupuesto mensual de pagos.",
-  ];
-}
 
 export function RulesPanel({ rules, version }: { rules: Rules; version: number }) {
   const router = useRouter();

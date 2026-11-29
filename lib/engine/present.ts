@@ -30,6 +30,10 @@ export type PaymentView = {
   explanation: string | null;
   updatedAt: string | null;
   beloTransactionId: string | null;
+  /** Línea del plan de liquidación que originó el pago, si viene de uno. */
+  settlementLineId: string | null;
+  /** Importe pactado de esa línea; `null` si no hay contrato (p. ej. un extra). */
+  contractAmount: string | null;
 };
 
 function s(v: unknown) {
@@ -75,5 +79,10 @@ export function presentPayment(row: Row, recipient?: string | null): PaymentView
     explanation: row.explanation ? s(row.explanation) : null,
     updatedAt: row.updated_at ? s(row.updated_at) : null,
     beloTransactionId: row.belo_transaction_id ? s(row.belo_transaction_id) : null,
+    settlementLineId: row.settlement_line_id ? s(row.settlement_line_id) : null,
+    contractAmount:
+      row.contract_amount === null || row.contract_amount === undefined
+        ? null
+        : d(s(row.contract_amount)).toFixed(2),
   };
 }

@@ -22,6 +22,7 @@ import type { CajaData } from "@/lib/engine/caja";
 import { evaluateStoredPayment, loadRules } from "@/lib/engine/context";
 import { PaymentError } from "@/lib/engine/executor";
 import { BUDGET_STATES } from "@/lib/engine/payments";
+import { nonFixedMemberIds } from "@/lib/project/state";
 import { RulesSchema, type Rules } from "@/lib/engine/rules.schema";
 import { add, d, formatMoney, sub } from "@/lib/money";
 import { limaPeriod } from "@/lib/time";
@@ -179,9 +180,11 @@ export async function loadSignals(
   if (caja.cash) {
     // La corrida es la del período de Caja; `now` solo se usa para el día de pago.
     const run = await getOrCreatePayrollRun(userId, caja.period);
-    const [team, payments] = await Promise.all([
+    const [team, payments, byReport] = await Promise.all([
       listCollaborators(userId),
       listPaymentsForRun(userId, s(run.id)),
+      // Quien cobra por entregable u hora no entra en la corrida del día de pago.
+      nonFixedMemberIds(userId).catch(() => new Set<string>()),
     ]);
     const covered = new Set(
       payments
@@ -198,7 +201,7 @@ export async function loadSignals(
         .filter((p) => (p.kind ?? "payroll") === "payroll" && sentStates.includes(s(p.state)))
         .map((p) => s(p.collaborator_id)),
     );
-    const active = team.filter((c) => c.active && c.currency === caja.currency);
+    const active = team.filter((c) => c.active && c.currency === caja.currency && !byReport.has(c.id));
     const uncovered = active.filter((c) => !covered.has(c.id));
     const unsent = active.filter((c) => !sent.has(c.id));
     const sum = (rows: typeof active) =>

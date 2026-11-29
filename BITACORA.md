@@ -193,3 +193,12 @@ Tres funciones (Caja, Pagos, Actividad); modo demo con adaptador simulado; corre
 - A mano: `pnpm db:migrate`.
 - `getSupabase` acepta `SUPABASE_SECRET_KEY` (claves nuevas que sincroniza la integración) si falta `SUPABASE_SERVICE_ROLE_KEY`.
 - `vercel.json`: funciones en `gru1` (misma región que la base) y `buildCommand` fijo.
+
+## Perfil financiero y control por proyecto — 2026-11-29
+- Conversador movido de Caja a Pagos (mismo componente y agente). Caja queda en saldo y disponibilidad, con acceso discreto «Perfil del proyecto».
+- `/proyecto`: identidad financiera, equipo y compromisos, política en frases y paneles (reglas completas, movimientos, cálculo del margen, historial, alertas).
+- Migración `0006_projects.sql`: proyectos, equipo por proyecto, política versionada, ledger con referencia a Belo (confirmado inmutable), liquidaciones y líneas con reclamo único por entregable.
+- Reporte → plan auditado (`lib/project/audit.ts`, sin IA). Aceptar el plan crea pagos por el camino existente; cada pago se revalida contra la política (`lib/project/guard.ts`) además de las reglas de la cuenta.
+- Filtro determinístico de inyección (`lib/security/injection.ts`) antes de cualquier modelo o herramienta.
+- Demo en vivo: «Portal Web — Acme Corp». El escenario anterior queda para las pruebas existentes.
+- Evidencia: 348 pruebas, tsc y ESLint en cero, build de producción simulado con migraciones. Ver `INFORME_PERFIL_FINANCIERO_PROYECTOS.md`.
