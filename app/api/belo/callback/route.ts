@@ -26,11 +26,38 @@ function appBase() {
   );
 }
 
+const callbackFlights: Map<string, Promise<NextResponse>> =
+  ((globalThis as { __beloCallbackFlights?: Map<string, Promise<NextResponse>> })
+    .__beloCallbackFlights ??= new Map());
+
 export async function GET(req: NextRequest) {
   const url = req.nextUrl;
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
+
+  // Next dispara el callback dos veces (navegación + prefetch). El código de
+  // Belo es de un solo uso: la segunda llamada lo quema. Comparten el mismo resultado.
+  if (code && state && !oauthError) {
+    const key = `${state}:${code}`;
+    let flight = callbackFlights.get(key);
+    if (!flight) {
+      flight = finishCallback(code, state).finally(() => {
+        setTimeout(() => callbackFlights.delete(key), 20_000);
+      });
+      callbackFlights.set(key, flight);
+    }
+    return (await flight).clone();
+  }
+
+  return finishCallback(code, state, oauthError);
+}
+
+async function finishCallback(
+  code: string | null,
+  state: string | null,
+  oauthError?: string | null,
+) {
 
   if (oauthError) {
     return NextResponse.redirect(`${appBase()}/?error=belo_denied`);

@@ -9,10 +9,19 @@ export type FxPair = {
   raw?: unknown;
 };
 
-function asString(v: unknown): string | null {
+export function asString(v: unknown): string | null {
   if (typeof v === "number" && Number.isFinite(v)) return String(v);
-  if (typeof v === "string" && v.trim()) return v;
+  if (typeof v === "string" && v.trim()) return v.trim();
   return null;
+}
+
+/** Precio para la tabla: texto o número, recortado a 4 decimales. */
+export function formatFxNumber(v: unknown): string {
+  const raw = asString(v);
+  if (!raw) return "—";
+  const [int, frac] = raw.split(".");
+  if (!frac) return int;
+  return `${int}.${frac.slice(0, 4)}`;
 }
 
 function midOf(bid: string | null, ask: string | null): string | null {

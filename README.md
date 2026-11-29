@@ -28,6 +28,10 @@ Agencias de 2–24 personas que cobran en dólares y pagan a un equipo en varios
 - Montos como **strings decimales** + `decimal.js`.
 - Demo operativa con **USD/USDT 1.00** (no simulación).
 
+## Diseño (Impeccable)
+
+Instalado en el repo con `npx impeccable install --providers=cursor --scope=project`. Contexto en `PRODUCT.md` y `DESIGN.md`. En el chat del agente: `/impeccable` (menú), `/impeccable polish`, `/impeccable live`, etc. Hook de diseño activo en `.cursor/hooks.json`.
+
 ## Cómo probarlo
 
 ```bash

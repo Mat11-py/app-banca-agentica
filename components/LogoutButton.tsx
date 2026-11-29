@@ -26,7 +26,8 @@ export function LogoutButton() {
       type="button"
       onClick={onClick}
       disabled={pending}
-      className="btn-secondary disabled:opacity-50"
+      aria-busy={pending}
+      className="btn-secondary"
     >
       {pending ? "Desconectando…" : "Desconectar"}
     </button>

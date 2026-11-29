@@ -52,3 +52,8 @@ yarn-error.log*
 next-env.d.ts
 .vercel
 .env*
+
+# Impeccable (local overrides; skills/hooks live in .cursor/)
+.impeccable/config.local.json
+.impeccable/live/sessions/
+node_modules/.impeccable-live/

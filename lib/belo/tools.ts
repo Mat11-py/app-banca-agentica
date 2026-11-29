@@ -148,8 +148,15 @@ export const AcceptPixPayoutTermsInput = z.object({
 
 export const BalanceSchema = z
   .object({
+    currencyCode: z.string(),
+    /** Alias de `currencyCode`, para el resto de la app. */
     currency: z.string(),
+    /** Saldo gastable. Belo lo llama `available`. */
+    available: z.string(),
+    /** Alias de `available`. */
     amount: z.string(),
+    name: z.string().optional(),
+    decimals: z.number().optional(),
     earned: z
       .object({
         total: z.string(),
@@ -166,6 +173,60 @@ export const BalanceSchema = z
       .optional(),
   })
   .passthrough();
+
+function stringField(
+  item: Record<string, unknown>,
+  ...keys: string[]
+): string | null {
+  for (const key of keys) {
+    const value = item[key];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return null;
+}
+
+/**
+ * Belo manda `currencyCode` y `available`, no `currency` y `amount`.
+ * Se copian a esos alias para el motor de reglas y la UI.
+ */
+export function normalizeBalances(
+  raw: unknown,
+): Array<z.infer<typeof BalanceSchema>> {
+  return unwrapList<Record<string, unknown>>(raw).flatMap((item) => {
+    const currency = stringField(item, "currency", "currencyCode");
+    const amount = stringField(item, "amount", "available");
+    if (!currency || !amount) return [];
+    return [{ ...item, currency, currencyCode: currency, available: amount, amount }];
+  });
+}
+
+/**
+ * Belo devuelve cada dirección en `value` (no en `address`), dentro de `data`.
+ * Se elige la menor por moneda + red para que el fingerprint no cambie si
+ * el orden de la lista cambia.
+ */
+export function pickDepositAddress(raw: unknown): string | null {
+  const ranked = unwrapList<Record<string, unknown>>(raw)
+    .flatMap((item) => {
+      const value =
+        typeof item.value === "string"
+          ? item.value
+          : typeof item.address === "string"
+            ? item.address
+            : null;
+      if (!value) return [];
+      const currency =
+        typeof item.currencyCode === "string"
+          ? item.currencyCode
+          : typeof item.currency === "string"
+            ? item.currency
+            : "";
+      const network = typeof item.network === "string" ? item.network : "";
+      return [{ value, sort: `${currency}\u0000${network}` }];
+    })
+    .sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
+  return ranked[0]?.value ?? null;
+}
 
 function asArgs(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object") return {};
@@ -198,7 +259,7 @@ export const beloRead = {
     GetBalancesInput.parse({});
     return withUserSession(userId, async (session) => {
       const raw = await callBeloTool(session, "belo_get_balances", {});
-      return unwrapList<z.infer<typeof BalanceSchema>>(raw);
+      return normalizeBalances(raw);
     });
   },
 
@@ -298,14 +359,11 @@ export const beloRead = {
     });
   },
 
-  /** Fingerprint estable: sha256 de la primera dirección de depósito. */
+  /** Fingerprint estable: sha256 de una dirección de depósito canónica. */
   async accountFingerprint(userIdOrSession: string | BeloSession) {
     const run = async (session: BeloSession) => {
       const raw = await callBeloTool(session, "belo_get_deposit_addresses", {});
-      const list = unwrapList<Record<string, unknown>>(raw);
-      const first = list[0];
-      const address =
-        first && typeof first.address === "string" ? first.address : null;
+      const address = pickDepositAddress(raw);
       if (!address) {
         throw new Error("No hay direcciones de depósito para identificar la cuenta");
       }
